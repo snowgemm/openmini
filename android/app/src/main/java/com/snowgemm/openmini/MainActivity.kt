@@ -1,0 +1,123 @@
+package com.snowgemm.openmini
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
+import com.snowgemm.openmini.ui.glass.BottomTabItem
+import com.snowgemm.openmini.ui.glass.LiquidBottomBar
+import com.snowgemm.openmini.ui.screens.ChatScreen
+import com.snowgemm.openmini.ui.screens.PresetsScreen
+import com.snowgemm.openmini.ui.screens.SettingsScreen
+import com.snowgemm.openmini.ui.state.OpenMiniViewModel
+import com.snowgemm.openmini.ui.theme.OpenMiniTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            OpenMiniApp()
+        }
+    }
+}
+
+@Composable
+private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
+    val state by vm.uiState.collectAsState()
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val bottomInset by animateDpAsState(
+        targetValue = if (isImeVisible) 4.dp else 96.dp,
+        label = "bottomBarInset"
+    )
+
+    val tabs = listOf(
+        BottomTabItem("chat", "Trò chuyện", Icons.Rounded.ChatBubbleOutline),
+        BottomTabItem("presets", "Preset", Icons.Rounded.AutoAwesome),
+        BottomTabItem("settings", "Cài đặt", Icons.Rounded.Tune)
+    )
+
+    OpenMiniTheme(glassConfig = state.glass) {
+        val accent = Color(state.glass.accentHex)
+        val bgModifier = when (state.glass.surfaceStyle) {
+            AppSurfaceStyle.AMOLED -> Modifier.background(Color.Black)
+            AppSurfaceStyle.LIGHT -> Modifier.background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFEEF4FF), Color(0xFFF8FAFC), Color(0xFFECF2FF))
+                )
+            )
+            AppSurfaceStyle.MIDNIGHT -> Modifier.background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0A0F1F),
+                        accent.copy(alpha = 0.08f),
+                        Color(0xFF070B16)
+                    )
+                )
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(bgModifier)
+        ) {
+            when (selectedTab) {
+                0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                1 -> PresetsScreen(
+                    state = state,
+                    viewModel = vm,
+                    onApplied = { selectedTab = 0 },
+                    bottomBarInset = bottomInset
+                )
+                else -> SettingsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+            }
+
+            AnimatedVisibility(
+                visible = !isImeVisible,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                LiquidBottomBar(
+                    items = tabs,
+                    selectedIndex = selectedTab,
+                    onSelect = { selectedTab = it },
+                    glassConfig = state.glass
+                )
+            }
+        }
+    }
+}

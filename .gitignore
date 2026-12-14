@@ -1,0 +1,23 @@
+# Rust
+/rust/target/
+**/*.rs.bk
+
+# Android / Gradle
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Generated native libs & UniFFI bindings (built automatically in CI)
+/android/app/src/main/jniLibs/
+/android/app/src/main/java/com/snowgemm/openmini/core/
+
+# OS
+.DS_Store
+Thumbs.db
