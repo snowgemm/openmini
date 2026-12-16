@@ -114,6 +114,12 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
         } else {
             storedThinkingMode
         }
+        if (migratedModel != storedModel || migratedThinkingMode != storedThinkingMode) {
+            prefs.edit()
+                .putString("model", migratedModel)
+                .putString("thinking_mode", migratedThinkingMode.name)
+                .apply()
+        }
         return base.copy(
             baseUrl = prefs.getString("base_url", base.baseUrl) ?: base.baseUrl,
             model = migratedModel,

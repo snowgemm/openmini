@@ -185,8 +185,7 @@ impl Storage {
                      ELSE thinking_level
                  END,
                  thinking_budget = 0
-                 WHERE id IN ('preset_balanced', 'preset_deep_think', 'preset_fast_no_think')
-                   AND model LIKE 'gemini-2.5%'",
+                 WHERE model LIKE 'gemini-2.5%'",
                 [],
             )
             .map_err(|e| OpenMiniError::Storage {
