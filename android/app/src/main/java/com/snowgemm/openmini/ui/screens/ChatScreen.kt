@@ -98,14 +98,15 @@ fun ChatScreen(
                 onClick = { showChatsDialog = true },
                 modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.Rounded.Forum, contentDescription = "Lịch sử chat")
+                Icon(Icons.Rounded.Forum, contentDescription = "Lịch sử chat", tint = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "OpenMini",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 val thinkBadge = when (state.generation.thinkingMode) {
                     ThinkingMode.DYNAMIC -> "Thinking: Tự động"
@@ -130,7 +131,7 @@ fun ChatScreen(
                 onClick = { viewModel.createNewConversation() },
                 modifier = Modifier.size(36.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Chat mới")
+                Icon(Icons.Rounded.Add, contentDescription = "Chat mới", tint = MaterialTheme.colorScheme.onSurface)
             }
         }
 
@@ -165,7 +166,8 @@ fun ChatScreen(
                     Text(
                         text = "Sẵn sàng trò chuyện",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -236,6 +238,11 @@ fun ChatScreen(
                 placeholder = { Text("Nhắn cho Gemini...") },
                 maxLines = 4,
                 colors = TextFieldDefaults.colors(
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    cursorColor = MaterialTheme.colorScheme.primary,
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent,
