@@ -275,7 +275,13 @@ impl OpenMiniEngine {
         }
 
         let history = self.storage.get_messages(&conversation_id)?;
-        self.run_stream_for_history(&conversation_id, &history, &config, callback.as_ref(), false)
+        self.run_stream_for_history(
+            &conversation_id,
+            &history,
+            &config,
+            callback.as_ref(),
+            false,
+        )
     }
 
     pub fn regenerate_last_response(
@@ -297,7 +303,10 @@ impl OpenMiniEngine {
         let _ = gemini::normalize_base_url(&config.base_url)?;
 
         let mut history = self.storage.get_messages(&conversation_id)?;
-        if history.last().is_some_and(|message| message.role == "model") {
+        if history
+            .last()
+            .is_some_and(|message| message.role == "model")
+        {
             history.pop();
         }
         if history.is_empty() {

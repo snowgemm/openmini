@@ -537,7 +537,13 @@ mod tests {
             .insert_message(&conv.id, "user", "", "Hi", "gemini-2.5-flash")
             .unwrap();
         storage
-            .insert_message(&conv.id, "model", "Thinking...", "Hello!", "gemini-2.5-flash")
+            .insert_message(
+                &conv.id,
+                "model",
+                "Thinking...",
+                "Hello!",
+                "gemini-2.5-flash",
+            )
             .unwrap();
 
         let msgs = storage.get_messages(&conv.id).unwrap();
@@ -545,7 +551,12 @@ mod tests {
         assert_eq!(msgs[1].thought, "Thinking...");
 
         storage
-            .replace_trailing_model_message(&conv.id, "Updated thought", "Updated answer", "gemini-2.5-flash")
+            .replace_trailing_model_message(
+                &conv.id,
+                "Updated thought",
+                "Updated answer",
+                "gemini-2.5-flash",
+            )
             .unwrap();
         let replaced = storage.get_messages(&conv.id).unwrap();
         assert_eq!(replaced.len(), 2);

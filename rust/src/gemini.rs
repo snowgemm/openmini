@@ -43,7 +43,9 @@ fn validate_model_settings(config: &GenerationSettings) -> Result<(), OpenMiniEr
             !segment.is_empty()
                 && segment != "."
                 && segment != ".."
-                && segment.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+                && segment
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
         });
     if !model_is_safe {
         return Err(OpenMiniError::InvalidConfig {
@@ -51,10 +53,14 @@ fn validate_model_settings(config: &GenerationSettings) -> Result<(), OpenMiniEr
         });
     }
     if (model.starts_with("gemini-3") || model.starts_with("gemini-4"))
-        && matches!(config.thinking_mode, ThinkingMode::Budget | ThinkingMode::Off)
+        && matches!(
+            config.thinking_mode,
+            ThinkingMode::Budget | ThinkingMode::Off
+        )
     {
         return Err(OpenMiniError::InvalidConfig {
-            details: "Model Gemini 3/4 dùng Thinking Level hoặc Dynamic, không hỗ trợ Budget/Off.".to_string(),
+            details: "Model Gemini 3/4 dùng Thinking Level hoặc Dynamic, không hỗ trợ Budget/Off."
+                .to_string(),
         });
     }
     Ok(())
@@ -446,7 +452,10 @@ mod tests {
 
     #[test]
     fn base_url_accepts_custom_https_endpoint() {
-        assert_eq!(normalize_base_url("https://api.example.com/").unwrap(), "https://api.example.com");
+        assert_eq!(
+            normalize_base_url("https://api.example.com/").unwrap(),
+            "https://api.example.com"
+        );
     }
 
     #[test]
@@ -521,12 +530,20 @@ mod tests {
     #[test]
     fn sse_byte_splitter_handles_split_vietnamese_utf8() {
         let full = format!("data: {}\r\n", r#"{"text":"Tiếng Việt mượt mà 🚀"}"#);
-        let split_at = full.as_bytes().iter().position(|byte| *byte == 0xE1).unwrap() + 1;
+        let split_at = full
+            .as_bytes()
+            .iter()
+            .position(|byte| *byte == 0xE1)
+            .unwrap()
+            + 1;
         let mut reader = ByteSseLineReader::new();
         assert!(reader.push_bytes(&full.as_bytes()[..split_at]).is_empty());
         let lines = reader.push_bytes(&full.as_bytes()[split_at..]);
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0], format!("data: {}", r#"{"text":"Tiếng Việt mượt mà 🚀"}"#));
+        assert_eq!(
+            lines[0],
+            format!("data: {}", r#"{"text":"Tiếng Việt mượt mà 🚀"}"#)
+        );
     }
 
     #[test]
