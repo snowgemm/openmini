@@ -41,7 +41,7 @@ half4 main(float2 fragCoord) {
     float2 size = max(iResolution, float2(1.0, 1.0));
     float2 uv = fragCoord / size;
     float2 centered = fragCoord - 0.5 * size;
-    float radius = min(size.x, size.y) * 0.48;
+    float radius = min(min(size.x, size.y) * 0.07, 24.0);
     float d = sdRoundedBox(centered, 0.5 * size - float2(1.5), radius);
 
     float edgeDist = clamp(-d / max(radius, 1.0), 0.0, 1.0);
@@ -51,7 +51,7 @@ half4 main(float2 fragCoord) {
     // Optical refraction gradient centered on interactive focus point
     float2 focusDelta = (uv - iFocus);
     float focusDist = length(focusDelta * float2(size.x / size.y, 1.0));
-    float lensHighlight = exp(-focusDist * focusDist * (2.8 - iRefraction * 1.25));
+    float lensHighlight = exp(-focusDist * focusDist * 9.0);
 
     // Prismatic chromatic dispersion along curved pill edge (cyan-blue vs warm gold)
     float angle = atan(centered.y, centered.x);
@@ -61,22 +61,22 @@ half4 main(float2 fragCoord) {
     float3 coolColor = mix(float3(0.32, 0.74, 1.0), iAccentColor.rgb, 0.45);
     float3 warmColor = float3(1.0, 0.78, 0.44);
     float3 chromaticRim = (coolColor * coolWave + warmColor * warmWave)
-        * iDispersion
-        * (rim * 0.65 + crispRim * 0.95);
+        * iDispersion * 0.20
+        * (rim * 0.35 + crispRim * 0.45);
 
     // Specular top reflection + subtle bottom caustic bounce
-    float topSpec = (1.0 - smoothstep(0.0, 0.62, uv.y)) * (0.14 + 0.24 * iRefraction);
-    float bottomBounce = smoothstep(0.42, 1.0, uv.y) * 0.12 * iRimGlow;
+    float topSpec = (1.0 - smoothstep(0.0, 0.62, uv.y)) * (0.05 + 0.08 * iRefraction);
+    float bottomBounce = smoothstep(0.42, 1.0, uv.y) * 0.04 * iRimGlow;
 
     float3 color = iTintColor.rgb
         + float3(topSpec + bottomBounce)
-        + iAccentColor.rgb * (lensHighlight * (0.12 + 0.28 * iRefraction))
+        + iAccentColor.rgb * (lensHighlight * (0.04 + 0.08 * iRefraction))
         + chromaticRim * iRimGlow;
 
     float alpha = clamp(
-        iTintAlpha + rim * 0.24 * iRimGlow + crispRim * 0.36 + lensHighlight * 0.11,
-        0.08,
-        0.92
+        iTintAlpha + rim * 0.10 * iRimGlow + crispRim * 0.10 + lensHighlight * 0.035,
+        0.32,
+        0.82
     );
     return half4(color, alpha);
 }
@@ -101,9 +101,9 @@ fun Modifier.liquidGlassSurface(
                 val shaderBrush = remember(shader) { ShaderBrush(shader) }
                 val tint = if (isLight) Color(0xFFEFF4FF) else Color(0xFF151C2F)
                 val borderBrush = remember(accent, config.chromaticAberration, config.rimGlow, isLight) {
-                    val warm = Color(0xFFFFC773).copy(alpha = 0.55f * config.chromaticAberration * config.rimGlow)
-                    val cool = accent.copy(alpha = 0.72f * config.rimGlow)
-                    val neutral = (if (isLight) Color.White else Color(0xFFDCEBFF)).copy(alpha = 0.28f * config.rimGlow)
+                    val warm = Color(0xFFFFC773).copy(alpha = 0.18f * config.chromaticAberration * config.rimGlow)
+                    val cool = accent.copy(alpha = 0.42f * config.rimGlow)
+                    val neutral = (if (isLight) Color.White else Color(0xFFDCEBFF)).copy(alpha = 0.18f * config.rimGlow)
                     Brush.linearGradient(listOf(cool, neutral, warm, cool))
                 }
 
@@ -157,9 +157,9 @@ private fun Modifier.frostedFallback(
     }
     val borderBrush = Brush.linearGradient(
         listOf(
-            accent.copy(alpha = 0.45f * config.rimGlow),
-            Color.White.copy(alpha = 0.16f * config.rimGlow),
-            Color(0xFFFFC773).copy(alpha = 0.30f * config.chromaticAberration * config.rimGlow)
+            accent.copy(alpha = 0.24f * config.rimGlow),
+            Color.White.copy(alpha = 0.10f * config.rimGlow),
+            Color(0xFFFFC773).copy(alpha = 0.12f * config.chromaticAberration * config.rimGlow)
         )
     )
     return this

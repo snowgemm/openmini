@@ -21,10 +21,10 @@ data class LiquidGlassConfig(
         LiquidGlassMode.FROSTED_FALLBACK
     },
     val blurRadiusDp: Float = 18f,
-    val refraction: Float = 0.42f,
-    val chromaticAberration: Float = 0.72f,
-    val tintAlpha: Float = 0.24f,
-    val rimGlow: Float = 0.88f,
+    val refraction: Float = 0.18f,
+    val chromaticAberration: Float = 0.18f,
+    val tintAlpha: Float = 0.48f,
+    val rimGlow: Float = 0.24f,
     val accentHex: Long = 0xFF60A5FA,
     val surfaceStyle: AppSurfaceStyle = AppSurfaceStyle.MIDNIGHT
 ) {

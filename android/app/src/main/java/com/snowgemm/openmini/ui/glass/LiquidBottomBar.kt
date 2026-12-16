@@ -160,9 +160,9 @@ fun LiquidBottomBar(
                     }
                     .liquidGlassSurface(
                         config = glassConfig.copy(
-                            tintAlpha = (glassConfig.tintAlpha + 0.14f).coerceAtMost(0.65f),
-                            refraction = (glassConfig.refraction + 0.25f).coerceAtMost(1.0f),
-                            rimGlow = (glassConfig.rimGlow + 0.15f).coerceAtMost(1.0f)
+                            tintAlpha = (glassConfig.tintAlpha + 0.08f).coerceAtMost(0.65f),
+                            refraction = (glassConfig.refraction + 0.08f).coerceAtMost(1.0f),
+                            rimGlow = (glassConfig.rimGlow + 0.05f).coerceAtMost(1.0f)
                         ),
                         shape = RoundedCornerShape(28.dp),
                         focusX = 0.5f,
