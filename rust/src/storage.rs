@@ -126,7 +126,7 @@ impl Storage {
                     id: "preset_balanced".into(),
                     name: "Cân bằng (Flash)".into(),
                     description: "Nhanh, bật Thinking tự động & hiển thị suy luận.".into(),
-                    model: "gemini-2.5-flash".into(),
+                    model: "gemini-3.8-flash".into(),
                     system_instruction: "Trả lời ngắn gọn, rõ ràng và trung thực bằng tiếng Việt.".into(),
                     temperature: 0.7,
                     thinking_mode: ThinkingMode::Dynamic,
@@ -139,12 +139,12 @@ impl Storage {
                     id: "preset_deep_think".into(),
                     name: "Suy luận sâu (Pro)".into(),
                     description: "Dành cho code, toán và phân tích kỹ thuật phức tạp.".into(),
-                    model: "gemini-2.5-pro".into(),
+                    model: "gemini-3.1-pro".into(),
                     system_instruction: "Bạn là kỹ sư phần mềm cao cấp. Phân tích kỹ trước khi kết luận và kiểm tra mọi giả định.".into(),
                     temperature: 0.4,
-                    thinking_mode: ThinkingMode::Budget,
+                    thinking_mode: ThinkingMode::Level,
                     thinking_level: ThinkingLevel::High,
-                    thinking_budget: 16384,
+                    thinking_budget: 4096,
                     include_thoughts: true,
                     enable_google_search: false,
                 },
@@ -155,7 +155,7 @@ impl Storage {
                     model: "gemini-2.5-flash".into(),
                     system_instruction: "Trả lời trực tiếp, súc tích nhất có thể.".into(),
                     temperature: 0.5,
-                    thinking_mode: ThinkingMode::Off,
+                    thinking_mode: ThinkingMode::Level,
                     thinking_level: ThinkingLevel::Minimal,
                     thinking_budget: 0,
                     include_thoughts: false,
@@ -165,6 +165,33 @@ impl Storage {
             for p in defaults {
                 self.save_preset(&p)?;
             }
+        }
+        // Keep built-in presets compatible with current Gemini model access.
+        {
+            let conn = self.lock_conn()?;
+            conn.execute(
+                "UPDATE presets
+                 SET model = CASE
+                     WHEN id = 'preset_deep_think' THEN 'gemini-3.1-pro'
+                     ELSE 'gemini-3.8-flash'
+                 END,
+                 thinking_mode = CASE
+                     WHEN thinking_mode IN ('budget', 'off') THEN 'level'
+                     ELSE thinking_mode
+                 END,
+                 thinking_level = CASE
+                     WHEN thinking_mode = 'off' THEN 'minimal'
+                     WHEN thinking_mode = 'budget' THEN 'high'
+                     ELSE thinking_level
+                 END,
+                 thinking_budget = 0
+                 WHERE id IN ('preset_balanced', 'preset_deep_think', 'preset_fast_no_think')
+                   AND model LIKE 'gemini-2.5%'",
+                [],
+            )
+            .map_err(|e| OpenMiniError::Storage {
+                details: format!("Preset model migration failed: {e}"),
+            })?;
         }
         Ok(())
     }

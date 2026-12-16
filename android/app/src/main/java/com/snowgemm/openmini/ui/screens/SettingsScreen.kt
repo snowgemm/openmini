@@ -53,10 +53,9 @@ import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 import kotlin.math.roundToInt
 
 private val QUICK_MODELS = listOf(
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-3-flash-preview",
-    "gemini-3-pro-preview"
+    "gemini-3.8-flash",
+    "gemini-3.1-pro",
+    "gemini-3.5-flash-lite"
 )
 
 private val ACCENT_SWATCHES = listOf(
@@ -146,11 +145,16 @@ fun SettingsScreen(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ThinkingMode.entries.forEach { mode ->
+                ThinkingMode.entries
+                    .filterNot { mode ->
+                        !g.model.startsWith("gemini-2.5") &&
+                            (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
+                    }
+                    .forEach { mode ->
                     val label = when (mode) {
                         ThinkingMode.DYNAMIC -> "Tự động"
                         ThinkingMode.LEVEL -> "Level (Gemini 3+)"
-                        ThinkingMode.BUDGET -> "Budget (2.5)"
+                        ThinkingMode.BUDGET -> "Budget (2.5 legacy)"
                         ThinkingMode.OFF -> "Tắt"
                     }
                     FilterChip(

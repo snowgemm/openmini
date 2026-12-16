@@ -58,7 +58,7 @@ data class OpenMiniUiState(
 fun defaultGenerationSettings(apiKey: String): GenerationSettings = GenerationSettings(
     apiKey = apiKey,
     baseUrl = "https://generativelanguage.googleapis.com",
-    model = "gemini-2.5-flash",
+    model = "gemini-3.8-flash",
     systemInstruction = "Trả lời rõ ràng, trực tiếp và tự nhiên bằng tiếng Việt.",
     temperature = 0.7f,
     topP = 0.95f,
@@ -95,17 +95,34 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
     private fun loadGenerationSettings(): GenerationSettings {
         val base = defaultGenerationSettings(keyStore.loadApiKey())
+        val storedModel = prefs.getString("model", base.model) ?: base.model
+        val migratedModel = if (storedModel.startsWith("gemini-2.5")) {
+            "gemini-3.8-flash"
+        } else {
+            storedModel
+        }
+        val storedThinkingMode = runCatching {
+            ThinkingMode.valueOf(
+                prefs.getString("thinking_mode", base.thinkingMode.name) ?: base.thinkingMode.name
+            )
+        }.getOrDefault(ThinkingMode.DYNAMIC)
+        val migratedThinkingMode = if (
+            migratedModel != storedModel &&
+            (storedThinkingMode == ThinkingMode.BUDGET || storedThinkingMode == ThinkingMode.OFF)
+        ) {
+            ThinkingMode.LEVEL
+        } else {
+            storedThinkingMode
+        }
         return base.copy(
             baseUrl = prefs.getString("base_url", base.baseUrl) ?: base.baseUrl,
-            model = prefs.getString("model", base.model) ?: base.model,
+            model = migratedModel,
             systemInstruction = prefs.getString("system_instruction", base.systemInstruction) ?: base.systemInstruction,
             temperature = prefs.getFloat("temperature", base.temperature),
             topP = prefs.getFloat("top_p", base.topP),
             topK = prefs.getInt("top_k", base.topK.toInt()).coerceAtLeast(0).toUInt(),
             maxOutputTokens = prefs.getInt("max_output_tokens", base.maxOutputTokens.toInt()).coerceAtLeast(128).toUInt(),
-            thinkingMode = runCatching {
-                ThinkingMode.valueOf(prefs.getString("thinking_mode", base.thinkingMode.name) ?: base.thinkingMode.name)
-            }.getOrDefault(ThinkingMode.DYNAMIC),
+            thinkingMode = migratedThinkingMode,
             thinkingLevel = runCatching {
                 ThinkingLevel.valueOf(prefs.getString("thinking_level", base.thinkingLevel.name) ?: base.thinkingLevel.name)
             }.getOrDefault(ThinkingLevel.MEDIUM),
@@ -270,11 +287,24 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
     fun applyPreset(preset: Preset) {
         updateGeneration { current ->
+            val migratedModel = if (preset.model.startsWith("gemini-2.5")) {
+                "gemini-3.8-flash"
+            } else {
+                preset.model
+            }
+            val migratedThinkingMode = if (
+                migratedModel != preset.model &&
+                (preset.thinkingMode == ThinkingMode.BUDGET || preset.thinkingMode == ThinkingMode.OFF)
+            ) {
+                ThinkingMode.LEVEL
+            } else {
+                preset.thinkingMode
+            }
             current.copy(
-                model = preset.model,
+                model = migratedModel,
                 systemInstruction = preset.systemInstruction,
                 temperature = preset.temperature,
-                thinkingMode = preset.thinkingMode,
+                thinkingMode = migratedThinkingMode,
                 thinkingLevel = preset.thinkingLevel,
                 thinkingBudget = preset.thinkingBudget,
                 includeThoughts = preset.includeThoughts,
