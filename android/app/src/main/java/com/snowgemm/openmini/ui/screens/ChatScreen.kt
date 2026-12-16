@@ -172,9 +172,9 @@ fun ChatScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = if (state.generation.apiKey.isBlank()) {
-                            "Mở tab Cài đặt để dán Gemini API Key và tùy biến Thinking + Liquid Glass."
+                            "Kết nối một nhà cung cấp AI trong Cài đặt để bắt đầu."
                         } else {
-                            "Đang dùng ${state.generation.model} trên lõi Rust + UniFFI."
+                            "Sẵn sàng với ${state.generation.model}. Bắt đầu bằng một câu hỏi."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -235,7 +235,7 @@ fun ChatScreen(
             TextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text("Nhắn cho Gemini...") },
+                placeholder = { Text("Nhắn tin...") },
                 maxLines = 4,
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = MaterialTheme.colorScheme.onSurface,

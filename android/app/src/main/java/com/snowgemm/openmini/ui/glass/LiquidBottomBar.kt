@@ -3,6 +3,8 @@ package com.snowgemm.openmini.ui.glass
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -158,16 +160,14 @@ fun LiquidBottomBar(
                         scaleX = lensScale
                         scaleY = if (isDragging) 1.10f else 1.0f
                     }
-                    .liquidGlassSurface(
-                        config = glassConfig.copy(
-                            tintAlpha = (glassConfig.tintAlpha + 0.08f).coerceAtMost(0.65f),
-                            refraction = (glassConfig.refraction + 0.08f).coerceAtMost(1.0f),
-                            rimGlow = (glassConfig.rimGlow + 0.05f).coerceAtMost(1.0f)
-                        ),
-                        shape = RoundedCornerShape(28.dp),
-                        focusX = 0.5f,
-                        focusY = 0.35f,
-                        borderWidth = 1.4.dp
+                    .background(
+                        color = Color(glassConfig.accentHex).copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(28.dp)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color(glassConfig.accentHex).copy(alpha = 0.34f),
+                        shape = RoundedCornerShape(28.dp)
                     )
             )
 

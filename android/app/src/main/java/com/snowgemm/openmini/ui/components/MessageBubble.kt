@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
-import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 
 private sealed interface ContentBlock {
     data class TextBlock(val text: String) : ContentBlock
@@ -133,13 +132,7 @@ fun MessageBubble(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlassSurface(
-                        config = glassConfig,
-                        shape = RoundedCornerShape(22.dp),
-                        focusX = 0.15f,
-                        focusY = 0.15f
-                    )
-                    .padding(14.dp)
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
             ) {
                 if (thought.isNotBlank()) {
                     ThinkingCard(

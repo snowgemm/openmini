@@ -1,4 +1,5 @@
 mod gemini;
+mod openai_compatible;
 mod storage;
 
 use std::sync::{Arc, Mutex};
@@ -215,7 +216,11 @@ impl OpenMiniEngine {
                 created_at_ms: 0,
             });
         }
-        let payload = gemini::build_request_body(&history, &config)?;
+        let payload = if gemini::is_gemini_endpoint(&config.base_url) {
+            gemini::build_request_body(&history, &config)?
+        } else {
+            openai_compatible::build_request_body(&history, &config)?
+        };
         serde_json::to_string_pretty(&payload).map_err(|e| OpenMiniError::InvalidConfig {
             details: format!("JSON serialization error: {e}"),
         })
@@ -236,7 +241,7 @@ impl OpenMiniEngine {
         }
         if config.api_key.trim().is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                details: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
+                details: "Chưa nhập API key trong Cài đặt.".to_string(),
             });
         }
         if config.model.trim().is_empty() {
@@ -246,7 +251,7 @@ impl OpenMiniEngine {
         }
 
         // Validate endpoint and payload before persisting user turn.
-        let _ = gemini::normalize_base_url(&config.base_url)?;
+        validate_provider_config(&config)?;
         let existing_history = self.storage.get_messages(&conversation_id)?;
         let mut preview_history = existing_history.clone();
         preview_history.push(ChatMessage {
@@ -258,7 +263,11 @@ impl OpenMiniEngine {
             model: config.model.clone(),
             created_at_ms: 0,
         });
-        let _ = gemini::build_request_body(&preview_history, &config)?;
+        if gemini::is_gemini_endpoint(&config.base_url) {
+            let _ = gemini::build_request_body(&preview_history, &config)?;
+        } else {
+            let _ = openai_compatible::build_request_body(&preview_history, &config)?;
+        }
 
         // Persist user turn
         self.storage
@@ -320,6 +329,27 @@ impl OpenMiniEngine {
     }
 }
 
+fn validate_provider_config(config: &GenerationSettings) -> Result<(), OpenMiniError> {
+    if config.api_key.trim().is_empty() {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Chưa nhập API key trong Cài đặt.".to_string(),
+        });
+    }
+    if config.model.trim().is_empty() {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Model ID không được để trống.".to_string(),
+        });
+    }
+    if gemini::is_gemini_endpoint(&config.base_url) {
+        let _ = gemini::normalize_base_url(&config.base_url)?;
+        let _ = gemini::build_request_body(&[], config)?;
+    } else {
+        let _ = openai_compatible::normalize_base_url(&config.base_url)?;
+        let _ = openai_compatible::build_request_body(&[], config)?;
+    }
+    Ok(())
+}
+
 impl OpenMiniEngine {
     fn run_stream_for_history(
         &self,
@@ -334,13 +364,21 @@ impl OpenMiniEngine {
             *guard = Some(tx);
         }
 
-        let outcome = self.runtime.block_on(gemini::stream_generate_content(
-            &self.http_client,
-            history,
-            config,
-            callback,
-            rx,
-        ));
+        let outcome = self.runtime.block_on(async {
+            if gemini::is_gemini_endpoint(&config.base_url) {
+                gemini::stream_generate_content(&self.http_client, history, config, callback, rx)
+                    .await
+            } else {
+                openai_compatible::stream_chat_completions(
+                    &self.http_client,
+                    history,
+                    config,
+                    callback,
+                    rx,
+                )
+                .await
+            }
+        });
 
         if let Ok(mut guard) = self.cancel_tx.lock() {
             *guard = None;

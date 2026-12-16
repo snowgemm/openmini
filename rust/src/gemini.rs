@@ -5,6 +5,21 @@ use tokio::sync::watch;
 
 const DEFAULT_BASE_URL: &str = "https://generativelanguage.googleapis.com";
 
+pub fn is_gemini_endpoint(base_url: &str) -> bool {
+    let candidate = if base_url.trim().is_empty() {
+        DEFAULT_BASE_URL
+    } else {
+        base_url.trim()
+    };
+    reqwest::Url::parse(candidate)
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
+        })
+        .unwrap_or(false)
+}
+
 pub struct StreamOutcome {
     pub full_thought: String,
     pub full_text: String,

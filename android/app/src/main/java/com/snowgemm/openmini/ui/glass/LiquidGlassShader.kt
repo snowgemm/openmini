@@ -58,25 +58,26 @@ half4 main(float2 fragCoord) {
     float coolWave = 0.5 + 0.5 * cos(angle + 0.8 + iFocus.x * 2.4);
     float warmWave = 0.5 + 0.5 * cos(angle - 2.3 - iFocus.x * 2.4);
 
-    float3 coolColor = mix(float3(0.32, 0.74, 1.0), iAccentColor.rgb, 0.45);
-    float3 warmColor = float3(1.0, 0.78, 0.44);
+    float3 coolColor = mix(float3(0.62, 0.78, 0.96), iAccentColor.rgb, 0.35);
+    float3 warmColor = float3(0.88, 0.84, 0.76);
     float3 chromaticRim = (coolColor * coolWave + warmColor * warmWave)
-        * iDispersion * 0.20
-        * (rim * 0.35 + crispRim * 0.45);
+        * iDispersion * 0.055
+        * (rim * 0.25 + crispRim * 0.25);
 
     // Specular top reflection + subtle bottom caustic bounce
     float topSpec = (1.0 - smoothstep(0.0, 0.62, uv.y)) * (0.05 + 0.08 * iRefraction);
     float bottomBounce = smoothstep(0.42, 1.0, uv.y) * 0.04 * iRimGlow;
 
     float3 color = iTintColor.rgb
-        + float3(topSpec + bottomBounce)
-        + iAccentColor.rgb * (lensHighlight * (0.04 + 0.08 * iRefraction))
+        + float3(topSpec * 0.55 + bottomBounce * 0.45)
+        + iAccentColor.rgb * (lensHighlight * (0.025 + 0.045 * iRefraction))
         + chromaticRim * iRimGlow;
 
+    // Preserve translucency instead of forcing every glass surface to an opaque 32% minimum.
     float alpha = clamp(
-        iTintAlpha + rim * 0.10 * iRimGlow + crispRim * 0.10 + lensHighlight * 0.035,
-        0.32,
-        0.82
+        iTintAlpha * 0.42 + rim * 0.045 * iRimGlow + crispRim * 0.035 + lensHighlight * 0.018,
+        0.06,
+        0.30
     );
     return half4(color, alpha);
 }
@@ -101,10 +102,9 @@ fun Modifier.liquidGlassSurface(
                 val shaderBrush = remember(shader) { ShaderBrush(shader) }
                 val tint = if (isLight) Color(0xFFEFF4FF) else Color(0xFF151C2F)
                 val borderBrush = remember(accent, config.chromaticAberration, config.rimGlow, isLight) {
-                    val warm = Color(0xFFFFC773).copy(alpha = 0.18f * config.chromaticAberration * config.rimGlow)
-                    val cool = accent.copy(alpha = 0.42f * config.rimGlow)
-                    val neutral = (if (isLight) Color.White else Color(0xFFDCEBFF)).copy(alpha = 0.18f * config.rimGlow)
-                    Brush.linearGradient(listOf(cool, neutral, warm, cool))
+                    val cool = accent.copy(alpha = 0.20f * config.rimGlow)
+                    val neutral = (if (isLight) Color.White else Color(0xFFDCEBFF)).copy(alpha = 0.22f)
+                    Brush.linearGradient(listOf(neutral, cool, neutral))
                 }
 
                 this
@@ -150,16 +150,17 @@ private fun Modifier.frostedFallback(
     isLight: Boolean,
     accent: Color
 ): Modifier {
+    val fallbackAlpha = (config.tintAlpha * 0.30f + 0.12f).coerceIn(0.14f, 0.34f)
     val bg = if (isLight) {
-        Color(0xFFF7FAFF).copy(alpha = (config.tintAlpha + 0.52f).coerceIn(0.45f, 0.92f))
+        Color(0xFFF7FAFF).copy(alpha = fallbackAlpha)
     } else {
-        Color(0xFF161D31).copy(alpha = (config.tintAlpha + 0.52f).coerceIn(0.45f, 0.90f))
+        Color(0xFF161D31).copy(alpha = fallbackAlpha)
     }
     val borderBrush = Brush.linearGradient(
         listOf(
-            accent.copy(alpha = 0.24f * config.rimGlow),
-            Color.White.copy(alpha = 0.10f * config.rimGlow),
-            Color(0xFFFFC773).copy(alpha = 0.12f * config.chromaticAberration * config.rimGlow)
+            accent.copy(alpha = 0.18f * config.rimGlow),
+            Color.White.copy(alpha = 0.14f * config.rimGlow),
+            Color(0xFFDCEBFF).copy(alpha = 0.08f * config.rimGlow)
         )
     )
     return this

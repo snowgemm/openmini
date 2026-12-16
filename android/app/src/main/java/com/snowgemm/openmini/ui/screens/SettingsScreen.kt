@@ -58,6 +58,16 @@ private val QUICK_MODELS = listOf(
     "gemini-3.5-flash-lite"
 )
 
+private data class ProviderOption(val label: String, val baseUrl: String, val model: String)
+
+private val PROVIDERS = listOf(
+    ProviderOption("Gemini", "https://generativelanguage.googleapis.com", "gemini-3.8-flash"),
+    ProviderOption("OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto"),
+    ProviderOption("OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
+    ProviderOption("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    ProviderOption("Together", "https://api.together.ai/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
+)
+
 private val ACCENT_SWATCHES = listOf(
     0xFF60A5FA, // Sky Blue
     0xFF34D399, // Emerald
@@ -94,11 +104,29 @@ fun SettingsScreen(
         )
 
         // 1. Gemini API & Model
-        SettingsCard(title = "Kết nối Gemini API", glass = glass) {
+        SettingsCard(title = "Nhà cung cấp AI", glass = glass) {
+            Text(
+                text = "Chọn dịch vụ. API key được lưu riêng và mã hóa trên thiết bị.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PROVIDERS.forEach { provider ->
+                    FilterChip(
+                        selected = g.baseUrl == provider.baseUrl,
+                        onClick = { viewModel.selectProvider(provider.baseUrl, provider.model) },
+                        label = { Text(provider.label) }
+                    )
+                }
+            }
             OutlinedTextField(
                 value = g.apiKey,
                 onValueChange = { key -> viewModel.updateGeneration { it.copy(apiKey = key) } },
-                label = { Text("Gemini API Key (AI Studio)") },
+                label = { Text("API Key") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -112,28 +140,30 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                QUICK_MODELS.forEach { m ->
-                    FilterChip(
-                        selected = g.model == m,
-                        onClick = { viewModel.updateGeneration { it.copy(model = m) } },
-                        label = { Text(m) }
-                    )
+            if (g.baseUrl.contains("generativelanguage.googleapis.com")) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QUICK_MODELS.forEach { m ->
+                        FilterChip(
+                            selected = g.model == m,
+                            onClick = { viewModel.updateGeneration { it.copy(model = m) } },
+                            label = { Text(m) }
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = g.baseUrl,
                 onValueChange = { url -> viewModel.updateGeneration { it.copy(baseUrl = url) } },
-                label = { Text("API Base URL") },
+                label = { Text("API Base URL (HTTPS)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "Chỉ dùng HTTPS. API key sẽ được gửi tới máy chủ tại địa chỉ này.",
+                text = "Dùng HTTPS. API key chỉ được gửi tới endpoint bạn chọn. Các provider OpenAI-compatible dùng chung giao thức Chat Completions.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -141,77 +171,86 @@ fun SettingsScreen(
 
         // 2. Thinking Studio
         SettingsCard(title = "Tùy biến Thinking (Suy luận)", glass = glass) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ThinkingMode.entries
-                    .filterNot { mode ->
-                        !g.model.startsWith("gemini-2.5") &&
-                            (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
-                    }
-                    .forEach { mode ->
-                    val label = when (mode) {
-                        ThinkingMode.DYNAMIC -> "Tự động"
-                        ThinkingMode.LEVEL -> "Level (Gemini 3+)"
-                        ThinkingMode.BUDGET -> "Budget (2.5 legacy)"
-                        ThinkingMode.OFF -> "Tắt"
-                    }
-                    FilterChip(
-                        selected = g.thinkingMode == mode,
-                        onClick = { viewModel.updateGeneration { it.copy(thinkingMode = mode) } },
-                        label = { Text(label) }
-                    )
-                }
-            }
-
-            if (g.thinkingMode == ThinkingMode.LEVEL) {
-                Spacer(Modifier.height(8.dp))
+            if (g.baseUrl.contains("generativelanguage.googleapis.com")) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ThinkingLevel.entries.forEach { lvl ->
+                    ThinkingMode.entries
+                        .filterNot { mode ->
+                            !g.model.startsWith("gemini-2.5") &&
+                                (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
+                        }
+                        .forEach { mode ->
+                        val label = when (mode) {
+                            ThinkingMode.DYNAMIC -> "Tự động"
+                            ThinkingMode.LEVEL -> "Level (Gemini 3+)"
+                            ThinkingMode.BUDGET -> "Budget (2.5 legacy)"
+                            ThinkingMode.OFF -> "Tắt"
+                        }
                         FilterChip(
-                            selected = g.thinkingLevel == lvl,
-                            onClick = { viewModel.updateGeneration { it.copy(thinkingLevel = lvl) } },
-                            label = { Text(lvl.name) }
+                            selected = g.thinkingMode == mode,
+                            onClick = { viewModel.updateGeneration { it.copy(thinkingMode = mode) } },
+                            label = { Text(label) }
                         )
                     }
                 }
-            }
-
-            if (g.thinkingMode == ThinkingMode.BUDGET) {
-                Spacer(Modifier.height(8.dp))
-                Text("Thinking Budget: ${g.thinkingBudget} tokens", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = g.thinkingBudget.toFloat(),
-                    onValueChange = { v ->
-                        viewModel.updateGeneration {
-                            it.copy(thinkingBudget = (v / 256f).roundToInt().coerceAtLeast(0).toUInt() * 256u)
+    
+                if (g.thinkingMode == ThinkingMode.LEVEL) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThinkingLevel.entries.forEach { lvl ->
+                            FilterChip(
+                                selected = g.thinkingLevel == lvl,
+                                onClick = { viewModel.updateGeneration { it.copy(thinkingLevel = lvl) } },
+                                label = { Text(lvl.name) }
+                            )
                         }
-                    },
-                    valueRange = 0f..32768f
+                    }
+                }
+    
+                if (g.thinkingMode == ThinkingMode.BUDGET) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Thinking Budget: ${g.thinkingBudget} tokens", style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = g.thinkingBudget.toFloat(),
+                        onValueChange = { v ->
+                            viewModel.updateGeneration {
+                                it.copy(thinkingBudget = (v / 256f).roundToInt().coerceAtLeast(0).toUInt() * 256u)
+                            }
+                        },
+                        valueRange = 0f..32768f
+                    )
+                }
+    
+                Spacer(Modifier.height(6.dp))
+                ToggleRow(
+                    label = "Hiển thị khung suy luận (includeThoughts)",
+                    checked = g.includeThoughts,
+                    onCheckedChange = { v -> viewModel.updateGeneration { it.copy(includeThoughts = v) } }
                 )
-            }
-
-            Spacer(Modifier.height(6.dp))
-            ToggleRow(
-                label = "Hiển thị khung suy luận (includeThoughts)",
-                checked = g.includeThoughts,
-                onCheckedChange = { v -> viewModel.updateGeneration { it.copy(includeThoughts = v) } }
-            )
-            ToggleRow(
-                label = "Bật Google Search Grounding",
-                checked = g.enableGoogleSearch,
-                onCheckedChange = { v -> viewModel.updateGeneration { it.copy(enableGoogleSearch = v) } }
-            )
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = { jsonPreview = viewModel.buildPayloadPreview() },
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Xem JSON Request gửi tới Gemini")
+                ToggleRow(
+                    label = "Bật Google Search Grounding",
+                    checked = g.enableGoogleSearch,
+                    onCheckedChange = { v -> viewModel.updateGeneration { it.copy(enableGoogleSearch = v) } }
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { jsonPreview = viewModel.buildPayloadPreview() },
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Xem JSON Request")
+                }
+    
+            } else {
+                Text(
+                    text = "Thinking và Search Grounding phụ thuộc API/model. Tùy chọn này hiện chỉ được gửi qua Gemini API.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -398,11 +437,12 @@ private fun SettingsCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSurface(
-                config = glass,
-                shape = RoundedCornerShape(24.dp),
-                focusX = 0.3f,
-                focusY = 0.15f
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.66f))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
+                shape = RoundedCornerShape(22.dp)
             )
             .padding(16.dp)
     ) {

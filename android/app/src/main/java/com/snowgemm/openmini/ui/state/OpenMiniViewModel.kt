@@ -2,6 +2,7 @@ package com.snowgemm.openmini.ui.state
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.snowgemm.openmini.core.ChatMessage
@@ -94,7 +95,9 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun loadGenerationSettings(): GenerationSettings {
-        val base = defaultGenerationSettings(keyStore.loadApiKey())
+        val savedBaseUrl = prefs.getString("base_url", "https://generativelanguage.googleapis.com")
+            ?: "https://generativelanguage.googleapis.com"
+        val base = defaultGenerationSettings(keyStore.loadApiKey(providerIdFor(savedBaseUrl)))
         val storedModel = prefs.getString("model", base.model) ?: base.model
         val migratedModel = if (storedModel.startsWith("gemini-2.5")) {
             "gemini-3.8-flash"
@@ -121,7 +124,7 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
                 .apply()
         }
         return base.copy(
-            baseUrl = prefs.getString("base_url", base.baseUrl) ?: base.baseUrl,
+            baseUrl = savedBaseUrl,
             model = migratedModel,
             systemInstruction = prefs.getString("system_instruction", base.systemInstruction) ?: base.systemInstruction,
             temperature = prefs.getFloat("temperature", base.temperature),
@@ -156,6 +159,32 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    fun selectProvider(baseUrl: String, model: String) {
+        val providerKey = keyStore.loadApiKey(providerIdFor(baseUrl))
+        updateGeneration { current ->
+            current.copy(
+                baseUrl = baseUrl,
+                model = model,
+                apiKey = providerKey,
+                thinkingMode = if (providerIdFor(baseUrl) == "gemini") current.thinkingMode else ThinkingMode.OFF,
+                includeThoughts = false,
+                enableGoogleSearch = false
+            )
+        }
+    }
+
+    private fun providerIdFor(baseUrl: String): String {
+        val host = Uri.parse(baseUrl).host?.lowercase().orEmpty()
+        return when (host) {
+            "generativelanguage.googleapis.com" -> "gemini"
+            "openrouter.ai" -> "openrouter"
+            "api.openai.com" -> "openai"
+            "api.groq.com" -> "groq"
+            "api.together.ai" -> "together"
+            else -> "custom"
+        }
+    }
+
     fun updateGeneration(transform: (GenerationSettings) -> GenerationSettings) {
         val current = _uiState.value.generation
         val updated = transform(current)
@@ -179,7 +208,9 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
                 keyStoreWriteMutex.withLock {
                     // Skip stale keystroke writes; the latest value wins.
                     if (_uiState.value.generation.apiKey == updated.apiKey) {
-                        val saveError = runCatching { keyStore.saveApiKey(updated.apiKey) }.exceptionOrNull()
+                        val saveError = runCatching {
+                            keyStore.saveApiKey(providerIdFor(updated.baseUrl), updated.apiKey)
+                        }.exceptionOrNull()
                         if (saveError != null) {
                             withContext(Dispatchers.Main) {
                                 _uiState.update {

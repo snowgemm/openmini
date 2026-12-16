@@ -1,5 +1,6 @@
 package com.snowgemm.openmini.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,11 +91,9 @@ fun PresetsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .liquidGlassSurface(
-                            config = state.glass,
-                            shape = RoundedCornerShape(22.dp),
-                            focusX = 0.2f,
-                            focusY = 0.25f
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                            shape = RoundedCornerShape(22.dp)
                         )
                         .padding(16.dp)
                 ) {

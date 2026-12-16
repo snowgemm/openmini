@@ -1,0 +1,312 @@
+use crate::gemini::{ByteSseLineReader, StreamOutcome};
+use crate::{ChatMessage, GenerationSettings, OpenMiniError, StreamCallback};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tokio::sync::watch;
+
+pub fn normalize_base_url(base_url: &str) -> Result<String, OpenMiniError> {
+    let candidate = base_url.trim().trim_end_matches('/');
+    let parsed = reqwest::Url::parse(candidate).map_err(|_| OpenMiniError::InvalidConfig {
+        details: "OpenAI-compatible API Base URL không hợp lệ.".to_string(),
+    })?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || parsed.path().contains("..")
+    {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Base URL phải dùng HTTPS, không chứa thông tin đăng nhập hoặc query."
+                .to_string(),
+        });
+    }
+    Ok(candidate.to_string())
+}
+
+fn endpoint_url(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    if base.ends_with("/chat/completions") {
+        base.to_string()
+    } else if base.ends_with("/v1") {
+        format!("{base}/chat/completions")
+    } else {
+        format!("{base}/v1/chat/completions")
+    }
+}
+
+pub fn build_request_body(
+    history: &[ChatMessage],
+    config: &GenerationSettings,
+) -> Result<Value, OpenMiniError> {
+    normalize_base_url(&config.base_url)?;
+    let model = config.model.trim();
+    if model.is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Model ID không hợp lệ.".to_string(),
+        });
+    }
+
+    let mut messages = Vec::with_capacity(history.len() + 1);
+    if !config.system_instruction.trim().is_empty() {
+        messages.push(json!({
+            "role": "system",
+            "content": config.system_instruction.trim()
+        }));
+    }
+    for message in history.iter().filter(|message| !message.content.is_empty()) {
+        messages.push(json!({
+            "role": if message.role == "model" { "assistant" } else { "user" },
+            "content": message.content
+        }));
+    }
+
+    Ok(json!({
+        "model": model,
+        "messages": messages,
+        "temperature": config.temperature,
+        "top_p": config.top_p,
+        "max_tokens": config.max_output_tokens,
+        "stream": true
+    }))
+}
+
+fn dispatch_chunk(
+    raw: &str,
+    thought: &mut String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) -> Result<(), OpenMiniError> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw == "[DONE]" {
+        return Ok(());
+    }
+
+    let value: Value = serde_json::from_str(raw).map_err(|error| OpenMiniError::Network {
+        details: format!("OpenAI-compatible SSE JSON không hợp lệ: {error}"),
+    })?;
+    if let Some(error) = value.get("error") {
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("Provider trả về lỗi không xác định.");
+        return Err(OpenMiniError::Api {
+            status: 400,
+            details: message.to_string(),
+        });
+    }
+
+    if let Some(delta) = value.pointer("/choices/0/delta") {
+        let reasoning = delta
+            .get("reasoning")
+            .or_else(|| delta.get("reasoning_content"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !reasoning.is_empty() {
+            thought.push_str(reasoning);
+            callback.on_thought_delta(reasoning.to_string());
+        }
+
+        let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
+        if !content.is_empty() {
+            text.push_str(content);
+            callback.on_text_delta(content.to_string());
+        }
+    }
+
+    if let Some(usage) = value.get("usage") {
+        let prompt = usage
+            .get("prompt_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        let completion = usage
+            .get("completion_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        if prompt > 0 || completion > 0 {
+            callback.on_usage(prompt, 0, completion);
+        }
+    }
+    Ok(())
+}
+
+pub async fn stream_chat_completions(
+    client: &reqwest::Client,
+    history: &[ChatMessage],
+    config: &GenerationSettings,
+    callback: &dyn StreamCallback,
+    mut cancel_rx: watch::Receiver<bool>,
+) -> Result<StreamOutcome, OpenMiniError> {
+    let base = normalize_base_url(&config.base_url)?;
+    let request = client
+        .post(endpoint_url(&base))
+        .bearer_auth(config.api_key.trim())
+        .header("Content-Type", "application/json")
+        .json(&build_request_body(history, config)?);
+
+    let response = tokio::select! {
+        cancel = cancel_rx.wait_for(|value| *value) => {
+            if cancel.is_ok() {
+                return Ok(StreamOutcome {
+                    full_thought: String::new(),
+                    full_text: String::new(),
+                    cancelled: true,
+                });
+            }
+            return Err(OpenMiniError::Network {
+                details: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
+            });
+        }
+        result = request.send() => {
+            result.map_err(|error| OpenMiniError::Network {
+                details: format!("Không thể kết nối AI provider: {error}"),
+            })?
+        }
+    };
+
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        let details = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value
+                    .pointer("/error/message")
+                    .or_else(|| value.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| body.chars().take(400).collect());
+        return Err(OpenMiniError::Api {
+            status: status.as_u16(),
+            details,
+        });
+    }
+
+    let mut thought = String::new();
+    let mut text = String::new();
+    let mut reader = ByteSseLineReader::new();
+    let mut stream = response.bytes_stream();
+
+    loop {
+        tokio::select! {
+            cancel = cancel_rx.wait_for(|value| *value) => {
+                if cancel.is_ok() {
+                    return Ok(StreamOutcome {
+                        full_thought: thought,
+                        full_text: text,
+                        cancelled: true,
+                    });
+                }
+                return Err(OpenMiniError::Network {
+                    details: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
+                });
+            }
+            next = stream.next() => match next {
+                Some(Ok(bytes)) => {
+                    for line in reader.push_bytes(&bytes) {
+                        if let Some(data) = line.strip_prefix("data:") {
+                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                        }
+                    }
+                }
+                Some(Err(error)) => {
+                    return Err(OpenMiniError::Network {
+                        details: format!("Lỗi đọc stream từ AI provider: {error}"),
+                    });
+                }
+                None => {
+                    if let Some(line) = reader.flush_remaining() {
+                        if let Some(data) = line.strip_prefix("data:") {
+                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(StreamOutcome {
+        full_thought: thought,
+        full_text: text,
+        cancelled: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ThinkingLevel, ThinkingMode};
+
+    fn config() -> GenerationSettings {
+        GenerationSettings {
+            api_key: "test-key".into(),
+            base_url: "https://openrouter.ai/api/v1".into(),
+            model: "openai/gpt-4.1-mini".into(),
+            system_instruction: "Be concise".into(),
+            temperature: 0.7,
+            top_p: 0.95,
+            top_k: 40,
+            max_output_tokens: 2048,
+            thinking_mode: ThinkingMode::Dynamic,
+            thinking_level: ThinkingLevel::Medium,
+            thinking_budget: 1024,
+            include_thoughts: false,
+            enable_google_search: false,
+        }
+    }
+
+    #[test]
+    fn openrouter_endpoint_uses_chat_completions_path() {
+        assert_eq!(
+            endpoint_url("https://openrouter.ai/api/v1"),
+            "https://openrouter.ai/api/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn root_endpoint_adds_v1_path() {
+        assert_eq!(
+            endpoint_url("https://api.example.com"),
+            "https://api.example.com/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn payload_maps_system_and_conversation_roles() {
+        let history = vec![
+            ChatMessage {
+                id: "1".into(),
+                conversation_id: "c".into(),
+                role: "user".into(),
+                thought: "".into(),
+                content: "Hi".into(),
+                model: "".into(),
+                created_at_ms: 0,
+            },
+            ChatMessage {
+                id: "2".into(),
+                conversation_id: "c".into(),
+                role: "model".into(),
+                thought: "".into(),
+                content: "Hello".into(),
+                model: "".into(),
+                created_at_ms: 0,
+            },
+        ];
+        let body = build_request_body(&history, &config()).unwrap();
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][1]["role"], "user");
+        assert_eq!(body["messages"][2]["role"], "assistant");
+        assert_eq!(body["stream"], true);
+    }
+
+    #[test]
+    fn rejects_insecure_or_credential_bearing_urls() {
+        assert!(normalize_base_url("http://api.example.com/v1").is_err());
+        assert!(normalize_base_url("https://user:pass@api.example.com/v1").is_err());
+        assert!(normalize_base_url("https://api.example.com/v1?key=secret").is_err());
+    }
+}
