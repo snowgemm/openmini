@@ -3,6 +3,10 @@ name: Build OpenMini APK
 permissions:
   contents: read
 
+concurrency:
+  group: openmini-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main ]
@@ -49,9 +53,15 @@ jobs:
         with:
           workspaces: rust
 
+      - name: Check Rust formatting
+        working-directory: rust
+        run: cargo fmt --all -- --check
+
       - name: Run Rust unit tests
         working-directory: rust
-        run: cargo test --verbose
+        env:
+          CARGO_TERM_COLOR: always
+        run: cargo test --all-targets --verbose
 
       - name: Install cargo-ndk
         uses: taiki-e/install-action@v2.90.11
@@ -75,7 +85,7 @@ jobs:
 
       - name: Build unstripped host library for UniFFI metadata
         working-directory: rust
-        run: cargo build --lib
+        run: cargo build --lib --verbose
 
       - name: Generate Kotlin UniFFI bindings
         working-directory: rust
@@ -101,7 +111,7 @@ jobs:
 
       - name: Build Debug APK
         working-directory: android
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
 
       - name: Rename APK
         run: |

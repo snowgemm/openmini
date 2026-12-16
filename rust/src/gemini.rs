@@ -19,7 +19,7 @@ pub fn normalize_base_url(base_url: &str) -> Result<String, OpenMiniError> {
         trimmed
     };
     let parsed = reqwest::Url::parse(candidate).map_err(|_| OpenMiniError::InvalidConfig {
-        message: "API Base URL không hợp lệ.".to_string(),
+        details: "API Base URL không hợp lệ.".to_string(),
     })?;
     if parsed.scheme() != "https"
         || parsed.host_str().is_none()
@@ -30,7 +30,7 @@ pub fn normalize_base_url(base_url: &str) -> Result<String, OpenMiniError> {
         || parsed.fragment().is_some()
     {
         return Err(OpenMiniError::InvalidConfig {
-            message: "API Base URL phải dùng HTTPS và không chứa thông tin đăng nhập.".to_string(),
+            details: "API Base URL phải dùng HTTPS và không chứa thông tin đăng nhập.".to_string(),
         });
     }
     Ok(candidate.to_string())
@@ -47,14 +47,14 @@ fn validate_model_settings(config: &GenerationSettings) -> Result<(), OpenMiniEr
         });
     if !model_is_safe {
         return Err(OpenMiniError::InvalidConfig {
-            message: "Model ID chứa ký tự hoặc đường dẫn không hợp lệ.".to_string(),
+            details: "Model ID chứa ký tự hoặc đường dẫn không hợp lệ.".to_string(),
         });
     }
     if (model.starts_with("gemini-3") || model.starts_with("gemini-4"))
         && matches!(config.thinking_mode, ThinkingMode::Budget | ThinkingMode::Off)
     {
         return Err(OpenMiniError::InvalidConfig {
-            message: "Model Gemini 3/4 dùng Thinking Level hoặc Dynamic, không hỗ trợ Budget/Off.".to_string(),
+            details: "Model Gemini 3/4 dùng Thinking Level hoặc Dynamic, không hỗ trợ Budget/Off.".to_string(),
         });
     }
     Ok(())
@@ -324,12 +324,12 @@ pub async fn stream_generate_content(
                 });
             }
             return Err(OpenMiniError::Network {
-                message: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
+                details: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
             });
         }
         result = request.send() => {
             result.map_err(|e| OpenMiniError::Network {
-                message: format!("Không thể kết nối Gemini API: {e}"),
+                details: format!("Không thể kết nối Gemini API: {e}"),
             })?
         }
     };
@@ -347,7 +347,7 @@ pub async fn stream_generate_content(
             .unwrap_or_else(|| err_body.chars().take(300).collect());
         return Err(OpenMiniError::Api {
             status: status.as_u16(),
-            message: detail,
+            details: detail,
         });
     }
 
@@ -368,7 +368,7 @@ pub async fn stream_generate_content(
                     });
                 }
                 return Err(OpenMiniError::Network {
-                    message: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
+                    details: "Kênh hủy stream đã đóng ngoài dự kiến.".to_string(),
                 });
             }
             next_item = byte_stream.next() => {
@@ -382,7 +382,7 @@ pub async fn stream_generate_content(
                     }
                     Some(Err(e)) => {
                         return Err(OpenMiniError::Network {
-                            message: format!("Lỗi đọc stream: {e}"),
+                            details: format!("Lỗi đọc stream: {e}"),
                         });
                     }
                     None => {

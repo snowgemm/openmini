@@ -12,14 +12,14 @@ pub const DEFAULT_CONVERSATION_TITLE: &str = "Cuộc trò chuyện mới";
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum OpenMiniError {
-    #[error("Storage error: {message}")]
-    Storage { message: String },
-    #[error("Network error: {message}")]
-    Network { message: String },
-    #[error("API error ({status}): {message}")]
-    Api { status: u16, message: String },
-    #[error("Invalid configuration: {message}")]
-    InvalidConfig { message: String },
+    #[error("Storage error: {details}")]
+    Storage { details: String },
+    #[error("Network error: {details}")]
+    Network { details: String },
+    #[error("API error ({status}): {details}")]
+    Api { status: u16, details: String },
+    #[error("Invalid configuration: {details}")]
+    InvalidConfig { details: String },
     #[error("Request cancelled")]
     Cancelled,
 }
@@ -130,7 +130,7 @@ impl OpenMiniEngine {
             .tcp_nodelay(true)
             .build()
             .map_err(|e| OpenMiniError::Network {
-                message: format!("HTTP client init failed: {e}"),
+                details: format!("HTTP client init failed: {e}"),
             })?;
 
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -138,7 +138,7 @@ impl OpenMiniEngine {
             .enable_all()
             .build()
             .map_err(|e| OpenMiniError::Storage {
-                message: format!("Failed to initialize async runtime: {e}"),
+                details: format!("Failed to initialize async runtime: {e}"),
             })?;
 
         Ok(Arc::new(Self {
@@ -217,7 +217,7 @@ impl OpenMiniEngine {
         }
         let payload = gemini::build_request_body(&history, &config)?;
         serde_json::to_string_pretty(&payload).map_err(|e| OpenMiniError::InvalidConfig {
-            message: format!("JSON serialization error: {e}"),
+            details: format!("JSON serialization error: {e}"),
         })
     }
 
@@ -231,17 +231,17 @@ impl OpenMiniEngine {
         let trimmed = user_text.trim();
         if trimmed.is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Tin nhắn không được để trống.".to_string(),
+                details: "Tin nhắn không được để trống.".to_string(),
             });
         }
         if config.api_key.trim().is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
+                details: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
             });
         }
         if config.model.trim().is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Model ID không được để trống.".to_string(),
+                details: "Model ID không được để trống.".to_string(),
             });
         }
 
@@ -286,12 +286,12 @@ impl OpenMiniEngine {
     ) -> Result<(), OpenMiniError> {
         if config.api_key.trim().is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
+                details: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
             });
         }
         if config.model.trim().is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Model ID không được để trống.".to_string(),
+                details: "Model ID không được để trống.".to_string(),
             });
         }
         let _ = gemini::normalize_base_url(&config.base_url)?;
@@ -302,7 +302,7 @@ impl OpenMiniEngine {
         }
         if history.is_empty() {
             return Err(OpenMiniError::InvalidConfig {
-                message: "Chưa có tin nhắn nào để tạo lại.".to_string(),
+                details: "Chưa có tin nhắn nào để tạo lại.".to_string(),
             });
         }
 

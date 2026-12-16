@@ -57,7 +57,7 @@ pub struct Storage {
 impl Storage {
     pub fn open(db_path: &str) -> Result<Self, OpenMiniError> {
         let conn = Connection::open(db_path).map_err(|e| OpenMiniError::Storage {
-            message: format!("Cannot open SQLite DB: {e}"),
+            details: format!("Cannot open SQLite DB: {e}"),
         })?;
         conn.execute_batch(
             "
@@ -98,7 +98,7 @@ impl Storage {
             ",
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: format!("Schema init failed: {e}"),
+            details: format!("Schema init failed: {e}"),
         })?;
 
         let storage = Self {
@@ -110,7 +110,7 @@ impl Storage {
 
     fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>, OpenMiniError> {
         self.conn.lock().map_err(|_| OpenMiniError::Storage {
-            message: "SQLite connection lock poisoned".to_string(),
+            details: "SQLite connection lock poisoned".to_string(),
         })
     }
 
@@ -180,7 +180,7 @@ impl Storage {
                  ORDER BY c.updated_at_ms DESC",
             )
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let rows = stmt
@@ -193,13 +193,13 @@ impl Storage {
                 })
             })
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let mut out = Vec::new();
         for r in rows {
             out.push(r.map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?);
         }
         Ok(out)
@@ -217,7 +217,7 @@ impl Storage {
         )
         .optional()
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })
     }
 
@@ -235,7 +235,7 @@ impl Storage {
             params![id, clean_title, ts],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
 
         Ok(ConversationSummary {
@@ -257,7 +257,7 @@ impl Storage {
             params![title.trim(), now_ms(), conversation_id],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         Ok(())
     }
@@ -269,7 +269,7 @@ impl Storage {
             params![conversation_id],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         Ok(())
     }
@@ -291,14 +291,14 @@ impl Storage {
             params![id, conversation_id, role, thought, content, model, ts],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         conn.execute(
             "UPDATE conversations SET updated_at_ms = ?1 WHERE id = ?2",
             params![ts, conversation_id],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
 
         Ok(ChatMessage {
@@ -321,7 +321,7 @@ impl Storage {
     ) -> Result<ChatMessage, OpenMiniError> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction().map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
 
         let last_msg: Option<(String, String)> = tx
@@ -332,14 +332,14 @@ impl Storage {
             )
             .optional()
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         if let Some((id, role)) = last_msg {
             if role == "model" {
                 tx.execute("DELETE FROM messages WHERE id = ?1", params![id])
                     .map_err(|e| OpenMiniError::Storage {
-                        message: e.to_string(),
+                        details: e.to_string(),
                     })?;
             }
         }
@@ -352,17 +352,17 @@ impl Storage {
             params![id, conversation_id, thought, content, model, ts],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         tx.execute(
             "UPDATE conversations SET updated_at_ms = ?1 WHERE id = ?2",
             params![ts, conversation_id],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         tx.commit().map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
 
         Ok(ChatMessage {
@@ -386,7 +386,7 @@ impl Storage {
                  ORDER BY created_at_ms ASC, rowid ASC",
             )
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let rows = stmt
@@ -402,13 +402,13 @@ impl Storage {
                 })
             })
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let mut out = Vec::new();
         for r in rows {
             out.push(r.map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?);
         }
         Ok(out)
@@ -421,7 +421,7 @@ impl Storage {
             params![conversation_id],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         Ok(())
     }
@@ -436,7 +436,7 @@ impl Storage {
                  ORDER BY rowid ASC",
             )
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let rows = stmt
@@ -456,13 +456,13 @@ impl Storage {
                 })
             })
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
 
         let mut out = Vec::new();
         for r in rows {
             out.push(r.map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?);
         }
         Ok(out)
@@ -506,7 +506,7 @@ impl Storage {
             ],
         )
         .map_err(|e| OpenMiniError::Storage {
-            message: e.to_string(),
+            details: e.to_string(),
         })?;
         Ok(())
     }
@@ -515,7 +515,7 @@ impl Storage {
         let conn = self.lock_conn()?;
         conn.execute("DELETE FROM presets WHERE id = ?1", params![preset_id])
             .map_err(|e| OpenMiniError::Storage {
-                message: e.to_string(),
+                details: e.to_string(),
             })?;
         Ok(())
     }
