@@ -30,7 +30,7 @@ fun OpenMiniTheme(
         )
         AppSurfaceStyle.MIDNIGHT -> darkColorScheme(
             primary = accent,
-            onPrimary = Color(0xFF06101F),
+            onPrimary = onAccent,
             background = Color(0xFF0B1020),
             surface = Color(0xFF12192E),
             surfaceVariant = Color(0xFF1B243E),
