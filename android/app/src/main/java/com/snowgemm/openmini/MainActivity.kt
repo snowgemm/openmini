@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +36,7 @@ import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.BottomTabItem
 import com.snowgemm.openmini.ui.glass.LiquidBottomBar
 import com.snowgemm.openmini.ui.screens.ChatScreen
+import com.snowgemm.openmini.ui.screens.ModelsScreen
 import com.snowgemm.openmini.ui.screens.PresetsScreen
 import com.snowgemm.openmini.ui.screens.SettingsScreen
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
@@ -64,6 +66,7 @@ private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
 
     val tabs = listOf(
         BottomTabItem("chat", "Trò chuyện", Icons.Rounded.ChatBubbleOutline),
+        BottomTabItem("models", "Mô hình", Icons.Rounded.Cloud),
         BottomTabItem("presets", "Preset", Icons.Rounded.AutoAwesome),
         BottomTabItem("settings", "Cài đặt", Icons.Rounded.Tune)
     )
@@ -82,7 +85,8 @@ private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
         ) {
             when (selectedTab) {
                 0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-                1 -> PresetsScreen(
+                1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                2 -> PresetsScreen(
                     state = state,
                     viewModel = vm,
                     onApplied = { selectedTab = 0 },

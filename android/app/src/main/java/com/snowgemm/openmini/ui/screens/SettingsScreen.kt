@@ -39,7 +39,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,22 +50,6 @@ import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 import kotlin.math.roundToInt
-
-private val QUICK_MODELS = listOf(
-    "gemini-3.8-flash",
-    "gemini-3.1-pro",
-    "gemini-3.5-flash-lite"
-)
-
-private data class ProviderOption(val label: String, val baseUrl: String, val model: String)
-
-private val PROVIDERS = listOf(
-    ProviderOption("Gemini", "https://generativelanguage.googleapis.com", "gemini-3.8-flash"),
-    ProviderOption("OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto"),
-    ProviderOption("OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
-    ProviderOption("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    ProviderOption("Together", "https://api.together.ai/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
-)
 
 private val ACCENT_SWATCHES = listOf(
     0xFF60A5FA, // Sky Blue
@@ -97,77 +80,11 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Cài đặt OpenMini",
+            text = "Cài đặt",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 12.dp)
         )
-
-        // 1. Gemini API & Model
-        SettingsCard(title = "Nhà cung cấp AI", glass = glass) {
-            Text(
-                text = "Chọn dịch vụ. API key được lưu riêng và mã hóa trên thiết bị.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PROVIDERS.forEach { provider ->
-                    FilterChip(
-                        selected = g.baseUrl == provider.baseUrl,
-                        onClick = { viewModel.selectProvider(provider.baseUrl, provider.model) },
-                        label = { Text(provider.label) }
-                    )
-                }
-            }
-            OutlinedTextField(
-                value = g.apiKey,
-                onValueChange = { key -> viewModel.updateGeneration { it.copy(apiKey = key) } },
-                label = { Text("API Key") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = g.model,
-                onValueChange = { m -> viewModel.updateGeneration { it.copy(model = m) } },
-                label = { Text("Model ID (có thể nhập tùy chỉnh)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            if (g.baseUrl.contains("generativelanguage.googleapis.com")) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QUICK_MODELS.forEach { m ->
-                        FilterChip(
-                            selected = g.model == m,
-                            onClick = { viewModel.updateGeneration { it.copy(model = m) } },
-                            label = { Text(m) }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = g.baseUrl,
-                onValueChange = { url -> viewModel.updateGeneration { it.copy(baseUrl = url) } },
-                label = { Text("API Base URL (HTTPS)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                text = "Dùng HTTPS. API key chỉ được gửi tới endpoint bạn chọn. Các provider OpenAI-compatible dùng chung giao thức Chat Completions.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
 
         // 2. Thinking Studio
         SettingsCard(title = "Tùy biến Thinking (Suy luận)", glass = glass) {
