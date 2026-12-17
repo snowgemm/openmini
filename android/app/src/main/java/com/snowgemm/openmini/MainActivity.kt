@@ -20,13 +20,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -42,10 +44,7 @@ import com.snowgemm.openmini.ui.screens.ModelsScreen
 import com.snowgemm.openmini.ui.screens.PresetsScreen
 import com.snowgemm.openmini.ui.screens.SettingsScreen
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import com.snowgemm.openmini.ui.theme.OpenMiniTheme
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
