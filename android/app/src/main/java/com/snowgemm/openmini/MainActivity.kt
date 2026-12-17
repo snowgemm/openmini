@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.BottomTabItem
 import com.snowgemm.openmini.ui.glass.LiquidBottomBar
 import com.snowgemm.openmini.ui.screens.ChatScreen
@@ -41,6 +38,8 @@ import com.snowgemm.openmini.ui.screens.PresetsScreen
 import com.snowgemm.openmini.ui.screens.SettingsScreen
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 import com.snowgemm.openmini.ui.theme.OpenMiniTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,17 +71,14 @@ private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
     )
 
     OpenMiniTheme(glassConfig = state.glass) {
-        val bgModifier = when (state.glass.surfaceStyle) {
-            AppSurfaceStyle.AMOLED -> Modifier.background(Color.Black)
-            AppSurfaceStyle.LIGHT -> Modifier.background(Color(0xFFF3F5F8))
-            AppSurfaceStyle.MIDNIGHT -> Modifier.background(Color(0xFF0A0F1A))
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(bgModifier)
+        // A root Material surface establishes the correct default foreground for
+        // plain Text composables across every screen, including nested custom layouts.
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTab) {
                 0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
                 1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
