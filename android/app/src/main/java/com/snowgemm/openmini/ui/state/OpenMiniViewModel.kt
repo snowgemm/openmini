@@ -181,6 +181,9 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             "api.openai.com" -> "openai"
             "api.groq.com" -> "groq"
             "api.together.ai" -> "together"
+            "api.deepseek.com" -> "deepseek"
+            "api.mistral.ai" -> "mistral"
+            "api.x.ai" -> "xai"
             else -> "custom"
         }
     }

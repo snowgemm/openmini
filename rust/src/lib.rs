@@ -299,17 +299,7 @@ impl OpenMiniEngine {
         config: GenerationSettings,
         callback: Box<dyn StreamCallback>,
     ) -> Result<(), OpenMiniError> {
-        if config.api_key.trim().is_empty() {
-            return Err(OpenMiniError::InvalidConfig {
-                details: "Chưa nhập Gemini API Key trong Cài đặt.".to_string(),
-            });
-        }
-        if config.model.trim().is_empty() {
-            return Err(OpenMiniError::InvalidConfig {
-                details: "Model ID không được để trống.".to_string(),
-            });
-        }
-        let _ = gemini::normalize_base_url(&config.base_url)?;
+        validate_provider_config(&config)?;
 
         let mut history = self.storage.get_messages(&conversation_id)?;
         if history

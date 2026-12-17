@@ -97,6 +97,27 @@ private val PROVIDER_OPTIONS = listOf(
         "https://api.together.ai/v1",
         "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         Icons.Rounded.Cloud
+    ),
+    ProviderOption(
+        "DeepSeek",
+        "OpenAI-compatible API",
+        "https://api.deepseek.com",
+        "deepseek-flash",
+        Icons.Rounded.Hub
+    ),
+    ProviderOption(
+        "Mistral",
+        "OpenAI-compatible endpoint · preview",
+        "https://api.mistral.ai/openai/v1",
+        "mistral-small-latest",
+        Icons.Rounded.AutoAwesome
+    ),
+    ProviderOption(
+        "Grok (xAI)",
+        "Chat Completions · legacy endpoint",
+        "https://api.x.ai/v1",
+        "grok-4.7",
+        Icons.Rounded.SmartToy
     )
 )
 
@@ -258,11 +279,27 @@ fun ModelsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            val protocolNote = when (generation.baseUrl) {
+                "https://api.mistral.ai/openai/v1" ->
+                    "Mistral đang dùng endpoint OpenAI-compatible ở chế độ preview."
+                "https://api.x.ai/v1" ->
+                    "Grok đang dùng Chat Completions tương thích OpenAI; tài liệu xAI hiện khuyến nghị Responses API cho tích hợp mới, giao thức này chưa được OpenMini triển khai."
+                "https://api.deepseek.com" ->
+                    "DeepSeek đang dùng endpoint Chat Completions gốc của họ."
+                else -> null
+            }
             Text(
                 text = "API key được lưu mã hóa trên thiết bị. Model ID phải đúng với nhà cung cấp đã chọn; OpenMini hiện nhận Model ID do bạn nhập, chưa tự tải catalog model.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            protocolNote?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
         }
     }
 

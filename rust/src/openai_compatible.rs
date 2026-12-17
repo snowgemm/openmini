@@ -29,6 +29,8 @@ fn endpoint_url(base: &str) -> String {
     let base = base.trim_end_matches('/');
     if base.ends_with("/chat/completions") {
         base.to_string()
+    } else if base == "https://api.deepseek.com" {
+        format!("{base}/chat/completions")
     } else if base.ends_with("/v1") {
         format!("{base}/chat/completions")
     } else {
@@ -271,6 +273,14 @@ mod tests {
         assert_eq!(
             endpoint_url("https://api.example.com"),
             "https://api.example.com/v1/chat/completions"
+        );
+    }
+
+    #[test]
+    fn deepseek_root_uses_native_chat_completions_path() {
+        assert_eq!(
+            endpoint_url("https://api.deepseek.com"),
+            "https://api.deepseek.com/chat/completions"
         );
     }
 
