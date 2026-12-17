@@ -37,9 +37,9 @@ import com.snowgemm.openmini.ui.screens.ModelsScreen
 import com.snowgemm.openmini.ui.screens.PresetsScreen
 import com.snowgemm.openmini.ui.screens.SettingsScreen
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
-import com.snowgemm.openmini.ui.theme.OpenMiniTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.snowgemm.openmini.ui.theme.OpenMiniTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,38 +71,38 @@ private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
     )
 
     OpenMiniTheme(glassConfig = state.glass) {
-        // A root Material surface establishes the correct default foreground for
-        // plain Text composables across every screen, including nested custom layouts.
+        // Establish a readable default foreground for plain Text in every screen.
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-            when (selectedTab) {
-                0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-                1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-                2 -> PresetsScreen(
-                    state = state,
-                    viewModel = vm,
-                    onApplied = { selectedTab = 0 },
-                    bottomBarInset = bottomInset
-                )
-                else -> SettingsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-            }
+                when (selectedTab) {
+                    0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                    1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                    2 -> PresetsScreen(
+                        state = state,
+                        viewModel = vm,
+                        onApplied = { selectedTab = 0 },
+                        bottomBarInset = bottomInset
+                    )
+                    else -> SettingsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                }
 
-            AnimatedVisibility(
-                visible = !isImeVisible,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                LiquidBottomBar(
-                    items = tabs,
-                    selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it },
-                    glassConfig = state.glass
-                )
+                AnimatedVisibility(
+                    visible = !isImeVisible,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    LiquidBottomBar(
+                        items = tabs,
+                        selectedIndex = selectedTab,
+                        onSelect = { selectedTab = it },
+                        glassConfig = state.glass
+                    )
+                }
             }
         }
     }
