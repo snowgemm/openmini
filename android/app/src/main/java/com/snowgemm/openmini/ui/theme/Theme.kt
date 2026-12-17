@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
 
@@ -14,10 +15,12 @@ fun OpenMiniTheme(
     content: @Composable () -> Unit
 ) {
     val accent = Color(glassConfig.accentHex)
+    // Pick a foreground with reliable contrast for the user-selected accent.
+    val onAccent = if (accent.luminance() > 0.179f) Color(0xFF06101F) else Color.White
     val scheme = when (glassConfig.surfaceStyle) {
         AppSurfaceStyle.AMOLED -> darkColorScheme(
             primary = accent,
-            onPrimary = Color(0xFF06101F),
+            onPrimary = onAccent,
             background = Color(0xFF000000),
             surface = Color(0xFF0A0D14),
             surfaceVariant = Color(0xFF141926),
@@ -37,7 +40,7 @@ fun OpenMiniTheme(
         )
         AppSurfaceStyle.LIGHT -> lightColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = onAccent,
             background = Color(0xFFF2F5FC),
             surface = Color(0xFFFFFFFF),
             surfaceVariant = Color(0xFFE6ECF7),
