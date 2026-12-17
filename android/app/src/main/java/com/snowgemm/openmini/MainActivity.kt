@@ -1,6 +1,7 @@
 package com.snowgemm.openmini
 
 import android.os.Bundle
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,11 +26,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.BottomTabItem
 import com.snowgemm.openmini.ui.glass.LiquidBottomBar
 import com.snowgemm.openmini.ui.screens.ChatScreen
@@ -46,14 +51,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            OpenMiniApp()
+            OpenMiniApp(window = window)
         }
     }
 }
 
 @Composable
-private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
+private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
+    val view = LocalView.current
+    val isLightSurface = state.glass.surfaceStyle == AppSurfaceStyle.LIGHT
+
+    SideEffect {
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = isLightSurface
+            isAppearanceLightNavigationBars = isLightSurface
+        }
+    }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val density = LocalDensity.current
