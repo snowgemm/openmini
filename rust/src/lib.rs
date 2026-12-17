@@ -178,6 +178,27 @@ impl OpenMiniEngine {
         self.storage.clear_messages(&conversation_id)
     }
 
+    pub fn list_models(&self, config: GenerationSettings) -> Result<Vec<String>, OpenMiniError> {
+        if config.api_key.trim().is_empty() {
+            return Err(OpenMiniError::InvalidConfig {
+                details: "Cần API key để tải danh sách model.".to_string(),
+            });
+        }
+
+        if gemini::is_gemini_endpoint(&config.base_url) {
+            let _ = gemini::normalize_base_url(&config.base_url)?;
+            self.runtime
+                .block_on(gemini::list_models(&self.http_client, &config.api_key))
+        } else {
+            let base = openai_compatible::normalize_base_url(&config.base_url)?;
+            self.runtime.block_on(openai_compatible::list_models(
+                &self.http_client,
+                &base,
+                &config.api_key,
+            ))
+        }
+    }
+
     pub fn list_presets(&self) -> Result<Vec<Preset>, OpenMiniError> {
         self.storage.list_presets()
     }

@@ -316,6 +316,70 @@ fn dispatch_sse_event(
     }
 }
 
+pub fn parse_models_response(value: &Value) -> Vec<String> {
+    let Some(models) = value.get("models").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut ids = Vec::new();
+    for item in models {
+        let supports_generate = item
+            .get("supportedGenerationMethods")
+            .and_then(Value::as_array)
+            .is_some_and(|methods| {
+                methods.iter().any(|method| method.as_str() == Some("generateContent"))
+            });
+        if !supports_generate {
+            continue;
+        }
+
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let id = name.trim().trim_start_matches("models/");
+        if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
+            continue;
+        }
+        if !ids.iter().any(|existing| existing == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+pub async fn list_models(
+    client: &reqwest::Client,
+    api_key: &str,
+) -> Result<Vec<String>, OpenMiniError> {
+    let response = client
+        .get(format!("{DEFAULT_BASE_URL}/v1beta/models"))
+        .header("x-goog-api-key", api_key.trim())
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|error| OpenMiniError::Network {
+            details: format!("Không thể tải Gemini model catalog: {error}"),
+        })?;
+
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let details = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|value| value.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| body.chars().take(320).collect());
+        return Err(OpenMiniError::Api {
+            status: status.as_u16(),
+            details,
+        });
+    }
+
+    let value: Value = serde_json::from_str(&body).map_err(|error| OpenMiniError::Network {
+        details: format!("Gemini model catalog trả JSON không hợp lệ: {error}"),
+    })?;
+    Ok(parse_models_response(&value))
+}
+
 pub async fn stream_generate_content(
     client: &reqwest::Client,
     history: &[ChatMessage],
@@ -531,6 +595,30 @@ mod tests {
         let payload = event.push_line("").unwrap();
         assert_eq!(payload, "{\"value\": \"hello\", \n\"count\": 2}");
         assert!(event.take().is_none());
+    }
+
+    #[test]
+    fn model_catalog_parser_keeps_only_generate_content_models() {
+        let value = json!({
+            "models": [
+                {
+                    "name": "models/gemini-4-hydrogen",
+                    "supportedGenerationMethods": ["generateContent", "countTokens"]
+                },
+                {
+                    "name": "models/text-embedding-004",
+                    "supportedGenerationMethods": ["embedContent"]
+                },
+                {
+                    "name": "models/gemini-4-hydrogen",
+                    "supportedGenerationMethods": ["generateContent"]
+                }
+            ]
+        });
+        assert_eq!(
+            parse_models_response(&value),
+            vec!["gemini-4-hydrogen".to_string()]
+        );
     }
 
     #[test]

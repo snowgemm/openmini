@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,7 +27,9 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,6 +139,19 @@ fun ModelsScreen(
     var showCustomDialog by remember { mutableStateOf(false) }
     var customBaseUrl by remember { mutableStateOf("") }
     var customModel by remember { mutableStateOf("") }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var modelSearch by remember { mutableStateOf("") }
+
+    val providerCatalog = if (state.modelCatalogBaseUrl == generation.baseUrl) {
+        state.modelCatalog
+    } else {
+        emptyList()
+    }
+    val filteredCatalog = remember(providerCatalog, modelSearch) {
+        val query = modelSearch.trim()
+        if (query.isEmpty()) providerCatalog
+        else providerCatalog.filter { it.contains(query, ignoreCase = true) }
+    }
 
     Column(
         modifier = Modifier
@@ -277,8 +295,47 @@ fun ModelsScreen(
                 label = { Text("Model ID") },
                 placeholder = { Text("Ví dụ: provider/model-name") },
                 singleLine = true,
+                trailingIcon = {
+                    IconButton(
+                        enabled = !state.isLoadingModelCatalog && generation.apiKey.isNotBlank(),
+                        onClick = { viewModel.loadModelCatalog() }
+                    ) {
+                        if (state.isLoadingModelCatalog) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Tải model catalog"
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
+            if (providerCatalog.isNotEmpty()) {
+                TextButton(
+                    onClick = {
+                        modelSearch = ""
+                        showModelPicker = true
+                    }
+                ) {
+                    Text("Chọn từ catalog · ${providerCatalog.size} model")
+                }
+            } else if (state.modelCatalogError != null &&
+                state.modelCatalogBaseUrl == generation.baseUrl
+            ) {
+                Text(
+                    text = state.modelCatalogError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    text = "Nhấn biểu tượng làm mới để tải model ID từ API của provider. Bạn vẫn có thể nhập model thủ công.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             val protocolNote = when (generation.baseUrl) {
                 "https://api.mistral.ai/openai/v1" ->
                     "Mistral đang dùng endpoint OpenAI-compatible ở chế độ preview."
@@ -289,7 +346,7 @@ fun ModelsScreen(
                 else -> null
             }
             Text(
-                text = "API key được lưu mã hóa trên thiết bị. Model ID phải đúng với nhà cung cấp đã chọn; OpenMini hiện nhận Model ID do bạn nhập, chưa tự tải catalog model.",
+                text = "API key được lưu mã hóa trên thiết bị. Chỉ các model do API trả về mới hiện trong catalog; bạn vẫn có thể nhập ID thủ công.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -301,6 +358,59 @@ fun ModelsScreen(
                 )
             }
         }
+    }
+
+    if (showModelPicker) {
+        AlertDialog(
+            onDismissRequest = { showModelPicker = false },
+            title = { Text("Chọn model từ catalog") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = modelSearch,
+                        onValueChange = { modelSearch = it },
+                        singleLine = true,
+                        label = { Text("Tìm trong catalog") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "${filteredCatalog.size} model do API trả về",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Catalog có thể chứa cả model không hỗ trợ Chat Completions. Nếu gửi tin nhắn thất bại, hãy chọn một model chat khác hoặc nhập ID thủ công.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(filteredCatalog, key = { it }) { modelId ->
+                            TextButton(
+                                onClick = {
+                                    viewModel.updateGeneration { it.copy(model = modelId) }
+                                    showModelPicker = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = modelId,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showModelPicker = false }) { Text("Đóng") }
+            }
+        )
     }
 
     if (showCustomDialog) {

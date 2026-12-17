@@ -53,7 +53,11 @@ data class OpenMiniUiState(
     val lastUsage: UsageStats = UsageStats(),
     val errorBanner: String? = null,
     val generation: GenerationSettings = defaultGenerationSettings(""),
-    val glass: LiquidGlassConfig = LiquidGlassConfig()
+    val glass: LiquidGlassConfig = LiquidGlassConfig(),
+    val modelCatalog: List<String> = emptyList(),
+    val modelCatalogBaseUrl: String? = null,
+    val isLoadingModelCatalog: Boolean = false,
+    val modelCatalogError: String? = null
 )
 
 fun defaultGenerationSettings(apiKey: String): GenerationSettings = GenerationSettings(
@@ -172,6 +176,71 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             )
         }
     }
+    fun loadModelCatalog() {
+        val config = _uiState.value.generation
+        if (config.apiKey.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    modelCatalog = emptyList(),
+                    modelCatalogBaseUrl = config.baseUrl,
+                    isLoadingModelCatalog = false,
+                    modelCatalogError = "Nhập API key trước khi tải danh sách model."
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                modelCatalog = emptyList(),
+                modelCatalogBaseUrl = config.baseUrl,
+                isLoadingModelCatalog = true,
+                modelCatalogError = null
+            )
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    engine.listModels(config)
+                }
+            }.onSuccess { models ->
+                _uiState.update { current ->
+                    if (current.generation.baseUrl != config.baseUrl ||
+                        current.generation.apiKey != config.apiKey
+                    ) {
+                        current
+                    } else {
+                        current.copy(
+                            modelCatalog = models,
+                            modelCatalogBaseUrl = config.baseUrl,
+                            isLoadingModelCatalog = false,
+                            modelCatalogError = if (models.isEmpty()) {
+                                "Provider chưa trả về model nào. Bạn vẫn có thể nhập Model ID thủ công."
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                _uiState.update { current ->
+                    if (current.generation.baseUrl != config.baseUrl ||
+                        current.generation.apiKey != config.apiKey
+                    ) {
+                        current
+                    } else {
+                        current.copy(
+                            isLoadingModelCatalog = false,
+                            modelCatalogError = error.message
+                                ?: "Không thể tải danh sách model từ provider."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
 
     private fun providerIdFor(baseUrl: String): String {
         val host = Uri.parse(baseUrl).host?.lowercase().orEmpty()
@@ -205,7 +274,21 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             .putBoolean("include_thoughts", updated.includeThoughts)
             .putBoolean("enable_google_search", updated.enableGoogleSearch)
             .apply()
-        _uiState.update { it.copy(generation = updated) }
+        _uiState.update { current ->
+            if (updated.baseUrl != current.generation.baseUrl ||
+                updated.apiKey != current.generation.apiKey
+            ) {
+                current.copy(
+                    generation = updated,
+                    modelCatalog = emptyList(),
+                    modelCatalogBaseUrl = null,
+                    isLoadingModelCatalog = false,
+                    modelCatalogError = null
+                )
+            } else {
+                current.copy(generation = updated)
+            }
+        }
         if (updated.apiKey != current.apiKey) {
             viewModelScope.launch(Dispatchers.IO) {
                 keyStoreWriteMutex.withLock {

@@ -133,6 +133,82 @@ fn dispatch_chunk(
     Ok(())
 }
 
+pub fn models_endpoint(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let base = base.strip_suffix("/chat/completions").unwrap_or(base);
+    if base == "https://api.deepseek.com" {
+        format!("{base}/models")
+    } else if base.ends_with("/v1") {
+        format!("{base}/models")
+    } else {
+        format!("{base}/v1/models")
+    }
+}
+
+pub fn parse_models_response(value: &Value) -> Vec<String> {
+    let Some(models) = value.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut ids = Vec::new();
+    for item in models {
+        let Some(id) = item.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let id = id.trim();
+        if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
+            continue;
+        }
+        if !ids.iter().any(|existing| existing == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+pub async fn list_models(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+) -> Result<Vec<String>, OpenMiniError> {
+    let base = normalize_base_url(base_url)?;
+    let response = client
+        .get(models_endpoint(&base))
+        .bearer_auth(api_key.trim())
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|error| OpenMiniError::Network {
+            details: format!("Không thể tải model catalog: {error}"),
+        })?;
+
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let details = serde_json::from_str::<Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value.pointer("/error/message")
+                    .or_else(|| value.pointer("/error"))
+                    .or_else(|| value.get("message"))
+                    .and_then(|message| {
+                        message.as_str().or_else(|| message.get("message").and_then(Value::as_str))
+                    })
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| body.chars().take(320).collect());
+        return Err(OpenMiniError::Api {
+            status: status.as_u16(),
+            details,
+        });
+    }
+
+    let value: Value = serde_json::from_str(&body).map_err(|error| OpenMiniError::Network {
+        details: format!("Model catalog trả JSON không hợp lệ: {error}"),
+    })?;
+    Ok(parse_models_response(&value))
+}
+
 pub async fn stream_chat_completions(
     client: &reqwest::Client,
     history: &[ChatMessage],
@@ -281,6 +357,44 @@ mod tests {
         assert_eq!(
             endpoint_url("https://api.deepseek.com"),
             "https://api.deepseek.com/chat/completions"
+        );
+    }
+
+    #[test]
+    fn model_catalog_endpoint_respects_provider_base_path() {
+        assert_eq!(
+            models_endpoint("https://openrouter.ai/api/v1"),
+            "https://openrouter.ai/api/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.mistral.ai/openai/v1"),
+            "https://api.mistral.ai/openai/v1/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.deepseek.com"),
+            "https://api.deepseek.com/models"
+        );
+        assert_eq!(
+            models_endpoint("https://api.example.com/v1/chat/completions"),
+            "https://api.example.com/v1/models"
+        );
+    }
+
+    #[test]
+    fn model_catalog_parser_returns_unique_safe_ids() {
+        let value = json!({
+            "data": [
+                {"id": "model-a"},
+                {"id": "model-a"},
+                {"id": "model-b"},
+                {"id": ""},
+                {"id": "bad\nmodel"},
+                {"name": "missing-id"}
+            ]
+        });
+        assert_eq!(
+            parse_models_response(&value),
+            vec!["model-a".to_string(), "model-b".to_string()]
         );
     }
 
