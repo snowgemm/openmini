@@ -79,23 +79,23 @@ private val PROVIDER_OPTIONS = listOf(
     ),
     ProviderOption(
         "OpenAI",
-        "OpenAI API",
+        "OpenAI Chat Completions",
         "https://api.openai.com/v1",
-        "gpt-4.1-mini",
+        "gpt-5.6-luna",
         Icons.Rounded.SmartToy
     ),
     ProviderOption(
         "Groq",
         "Inference tối ưu tốc độ",
         "https://api.groq.com/openai/v1",
-        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
         Icons.Rounded.Speed
     ),
     ProviderOption(
         "Together AI",
         "OpenAI-compatible API",
         "https://api.together.ai/v1",
-        "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+        "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         Icons.Rounded.Cloud
     ),
     ProviderOption(
@@ -116,7 +116,7 @@ private val PROVIDER_OPTIONS = listOf(
         "Grok (xAI)",
         "Chat Completions · legacy endpoint",
         "https://api.x.ai/v1",
-        "grok-4.7",
+        "grok-4.5",
         Icons.Rounded.SmartToy
     )
 )
