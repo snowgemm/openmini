@@ -188,11 +188,14 @@ pub async fn list_models(
         let details = serde_json::from_str::<Value>(&body)
             .ok()
             .and_then(|value| {
-                value.pointer("/error/message")
+                value
+                    .pointer("/error/message")
                     .or_else(|| value.pointer("/error"))
                     .or_else(|| value.get("message"))
                     .and_then(|message| {
-                        message.as_str().or_else(|| message.get("message").and_then(Value::as_str))
+                        message
+                            .as_str()
+                            .or_else(|| message.get("message").and_then(Value::as_str))
                     })
                     .map(str::to_string)
             })

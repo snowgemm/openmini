@@ -327,7 +327,9 @@ pub fn parse_models_response(value: &Value) -> Vec<String> {
             .get("supportedGenerationMethods")
             .and_then(Value::as_array)
             .is_some_and(|methods| {
-                methods.iter().any(|method| method.as_str() == Some("generateContent"))
+                methods
+                    .iter()
+                    .any(|method| method.as_str() == Some("generateContent"))
             });
         if !supports_generate {
             continue;
@@ -366,7 +368,12 @@ pub async fn list_models(
     if !status.is_success() {
         let details = serde_json::from_str::<Value>(&body)
             .ok()
-            .and_then(|value| value.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
+            .and_then(|value| {
+                value
+                    .pointer("/error/message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
             .unwrap_or_else(|| body.chars().take(320).collect());
         return Err(OpenMiniError::Api {
             status: status.as_u16(),
