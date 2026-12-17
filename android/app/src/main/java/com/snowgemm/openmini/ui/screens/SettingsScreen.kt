@@ -30,8 +30,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,12 +54,12 @@ import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 import kotlin.math.roundToInt
 
 private val ACCENT_SWATCHES = listOf(
-    0xFF60A5FA, // Sky Blue
-    0xFF34D399, // Emerald
-    0xFFA78BFA, // Violet
-    0xFFF472B6, // Pink
-    0xFFFBBF24, // Amber
-    0xFF22D3EE  // Cyan
+    0xFF60A5FA,
+    0xFF34D399,
+    0xFFA78BFA,
+    0xFFF472B6,
+    0xFFFBBF24,
+    0xFF22D3EE
 )
 
 @Composable
@@ -66,263 +68,362 @@ fun SettingsScreen(
     viewModel: OpenMiniViewModel,
     bottomBarInset: Dp
 ) {
-    val g = state.generation
+    val generation = state.generation
     val glass = state.glass
+    var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var jsonPreview by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = bottomBarInset + 16.dp),
+            .padding(horizontal = 20.dp)
+            .padding(bottom = bottomBarInset),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Cài đặt",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 12.dp)
-        )
+        Column(
+            modifier = Modifier.padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = "Cài đặt",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Tùy chỉnh cách OpenMini hoạt động và hiển thị.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-        // 2. Thinking Studio
-        SettingsCard(title = "Tùy biến Thinking (Suy luận)", glass = glass) {
-            if (g.baseUrl.contains("generativelanguage.googleapis.com")) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ThinkingMode.entries
-                        .filterNot { mode ->
-                            !g.model.startsWith("gemini-2.5") &&
-                                (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Suy luận", "Sinh nội dung", "Giao diện").forEachIndexed { index, label ->
+                FilterChip(
+                    selected = selectedSection == index,
+                    onClick = { selectedSection = index },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            when (selectedSection) {
+                0 -> SettingsCard(title = "Thinking & công cụ") {
+                    if (generation.baseUrl.contains("generativelanguage.googleapis.com")) {
+                        Text(
+                            text = "Chế độ suy luận được gửi theo khả năng của model Gemini đang chọn.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThinkingMode.entries
+                                .filterNot { mode ->
+                                    !generation.model.startsWith("gemini-2.5") &&
+                                        (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
+                                }
+                                .forEach { mode ->
+                                    val label = when (mode) {
+                                        ThinkingMode.DYNAMIC -> "Tự động"
+                                        ThinkingMode.LEVEL -> "Mức độ"
+                                        ThinkingMode.BUDGET -> "Ngân sách"
+                                        ThinkingMode.OFF -> "Tắt"
+                                    }
+                                    FilterChip(
+                                        selected = generation.thinkingMode == mode,
+                                        onClick = {
+                                            viewModel.updateGeneration { it.copy(thinkingMode = mode) }
+                                        },
+                                        label = { Text(label) }
+                                    )
+                                }
                         }
-                        .forEach { mode ->
-                        val label = when (mode) {
-                            ThinkingMode.DYNAMIC -> "Tự động"
-                            ThinkingMode.LEVEL -> "Level (Gemini 3+)"
-                            ThinkingMode.BUDGET -> "Budget (2.5 legacy)"
-                            ThinkingMode.OFF -> "Tắt"
+
+                        if (generation.thinkingMode == ThinkingMode.LEVEL) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("Mức suy luận", style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ThinkingLevel.entries.forEach { level ->
+                                    FilterChip(
+                                        selected = generation.thinkingLevel == level,
+                                        onClick = {
+                                            viewModel.updateGeneration { it.copy(thinkingLevel = level) }
+                                        },
+                                        label = { Text(level.name) }
+                                    )
+                                }
+                            }
                         }
-                        FilterChip(
-                            selected = g.thinkingMode == mode,
-                            onClick = { viewModel.updateGeneration { it.copy(thinkingMode = mode) } },
-                            label = { Text(label) }
+
+                        if (generation.thinkingMode == ThinkingMode.BUDGET) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Thinking budget: ${generation.thinkingBudget} tokens",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Slider(
+                                value = generation.thinkingBudget.toFloat(),
+                                onValueChange = { value ->
+                                    viewModel.updateGeneration {
+                                        it.copy(
+                                            thinkingBudget = (value / 256f)
+                                                .roundToInt().coerceAtLeast(0).toUInt() * 256u
+                                        )
+                                    }
+                                },
+                                valueRange = 0f..32768f
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        ToggleRow(
+                            label = "Hiển thị phần suy luận",
+                            checked = generation.includeThoughts,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateGeneration { it.copy(includeThoughts = enabled) }
+                            }
+                        )
+                        ToggleRow(
+                            label = "Google Search Grounding",
+                            checked = generation.enableGoogleSearch,
+                            onCheckedChange = { enabled ->
+                                viewModel.updateGeneration { it.copy(enableGoogleSearch = enabled) }
+                            }
+                        )
+                        OutlinedButton(
+                            onClick = { jsonPreview = viewModel.buildPayloadPreview() },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Xem JSON request")
+                        }
+                    } else {
+                        Text(
+                            text = "Thinking controls và Google Search Grounding hiện chỉ được gửi qua Gemini API. Provider đang chọn dùng thiết lập mặc định của model.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-    
-                if (g.thinkingMode == ThinkingMode.LEVEL) {
+
+                1 -> SettingsCard(title = "Tham số sinh") {
+                    OutlinedTextField(
+                        value = generation.systemInstruction,
+                        onValueChange = { value ->
+                            viewModel.updateGeneration { it.copy(systemInstruction = value) }
+                        },
+                        label = { Text("System instruction") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Temperature · ${"%.2f".format(generation.temperature)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = generation.temperature,
+                        onValueChange = { value ->
+                            viewModel.updateGeneration { it.copy(temperature = value) }
+                        },
+                        valueRange = 0f..2f
+                    )
+                    Text(
+                        text = "Top-P · ${"%.2f".format(generation.topP)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = generation.topP,
+                        onValueChange = { value ->
+                            viewModel.updateGeneration { it.copy(topP = value) }
+                        },
+                        valueRange = 0.05f..1f
+                    )
+                    Text(
+                        text = "Max output tokens · ${generation.maxOutputTokens}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = generation.maxOutputTokens.toFloat(),
+                        onValueChange = { value ->
+                            viewModel.updateGeneration {
+                                it.copy(
+                                    maxOutputTokens = (value / 256f)
+                                        .roundToInt().coerceAtLeast(1).toUInt() * 256u
+                                )
+                            }
+                        },
+                        valueRange = 512f..32768f
+                    )
+                }
+
+                else -> SettingsCard(title = "Giao diện & hiệu ứng kính") {
+                    if (!glass.agslSupported) {
+                        Text(
+                            text = "Thiết bị này dùng lớp kính mờ dự phòng vì AGSL yêu cầu Android 13 trở lên.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .liquidGlassSurface(
+                                config = glass,
+                                shape = RoundedCornerShape(20.dp),
+                                focusX = 0.34f,
+                                focusY = 0.28f,
+                                borderWidth = 1.dp
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Xem trước hiệu ứng hiện tại",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("Chế độ hiệu ứng", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ThinkingLevel.entries.forEach { lvl ->
+                        LiquidGlassMode.entries.forEach { mode ->
                             FilterChip(
-                                selected = g.thinkingLevel == lvl,
-                                onClick = { viewModel.updateGeneration { it.copy(thinkingLevel = lvl) } },
-                                label = { Text(lvl.name) }
+                                selected = glass.mode == mode,
+                                onClick = { viewModel.updateGlass { it.copy(mode = mode) } },
+                                label = { Text(mode.label) }
                             )
                         }
                     }
-                }
-    
-                if (g.thinkingMode == ThinkingMode.BUDGET) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Thinking Budget: ${g.thinkingBudget} tokens", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = g.thinkingBudget.toFloat(),
-                        onValueChange = { v ->
-                            viewModel.updateGeneration {
-                                it.copy(thinkingBudget = (v / 256f).roundToInt().coerceAtLeast(0).toUInt() * 256u)
-                            }
-                        },
-                        valueRange = 0f..32768f
-                    )
-                }
-    
-                Spacer(Modifier.height(6.dp))
-                ToggleRow(
-                    label = "Hiển thị khung suy luận (includeThoughts)",
-                    checked = g.includeThoughts,
-                    onCheckedChange = { v -> viewModel.updateGeneration { it.copy(includeThoughts = v) } }
-                )
-                ToggleRow(
-                    label = "Bật Google Search Grounding",
-                    checked = g.enableGoogleSearch,
-                    onCheckedChange = { v -> viewModel.updateGeneration { it.copy(enableGoogleSearch = v) } }
-                )
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = { jsonPreview = viewModel.buildPayloadPreview() },
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Xem JSON Request")
-                }
-    
-            } else {
-                Text(
-                    text = "Thinking và Search Grounding phụ thuộc API/model. Tùy chọn này hiện chỉ được gửi qua Gemini API.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
 
-        // 3. Generation & System Prompt
-        SettingsCard(title = "Tham số sinh & System Prompt", glass = glass) {
-            OutlinedTextField(
-                value = g.systemInstruction,
-                onValueChange = { s -> viewModel.updateGeneration { it.copy(systemInstruction = s) } },
-                label = { Text("System Instruction") },
-                minLines = 3,
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(10.dp))
-            Text("Temperature: ${"%.2f".format(g.temperature)}", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = g.temperature,
-                onValueChange = { v -> viewModel.updateGeneration { it.copy(temperature = v) } },
-                valueRange = 0f..2f
-            )
-            Text("Top-P: ${"%.2f".format(g.topP)}", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = g.topP,
-                onValueChange = { v -> viewModel.updateGeneration { it.copy(topP = v) } },
-                valueRange = 0.05f..1f
-            )
-            Text("Max Output Tokens: ${g.maxOutputTokens}", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = g.maxOutputTokens.toFloat(),
-                onValueChange = { v ->
-                    viewModel.updateGeneration {
-                        it.copy(maxOutputTokens = (v / 256f).roundToInt().coerceAtLeast(1).toUInt() * 256u)
-                    }
-                },
-                valueRange = 512f..32768f
-            )
-        }
-
-        // 4. Liquid Glass Studio (with live preview pill)
-        SettingsCard(title = "Liquid Glass Studio", glass = glass) {
-            if (!glass.agslSupported) {
-                Text(
-                    text = "Thiết bị chạy Android < 13: tự động dùng chế độ Kính mờ nhẹ thay cho AGSL RuntimeShader.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-
-            // Live Liquid Glass preview capsule
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .liquidGlassSurface(
-                        config = glass,
-                        shape = RoundedCornerShape(27.dp),
-                        focusX = 0.35f,
-                        focusY = 0.35f,
-                        borderWidth = 1.4.dp
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Xem trước Liquid Glass (${glass.effectiveMode.label})",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LiquidGlassMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = glass.mode == mode,
-                        onClick = { viewModel.updateGlass { it.copy(mode = mode) } },
-                        label = { Text(mode.label) }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AppSurfaceStyle.entries.forEach { style ->
-                    FilterChip(
-                        selected = glass.surfaceStyle == style,
-                        onClick = { viewModel.updateGlass { it.copy(surfaceStyle = style) } },
-                        label = { Text(style.label) }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text("Màu nhấn", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ACCENT_SWATCHES.forEach { hex ->
-                    val selected = glass.accentHex == hex
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color(hex))
-                            .border(
-                                width = if (selected) 2.5.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                shape = CircleShape
+                    Text("Bề mặt ứng dụng", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppSurfaceStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = glass.surfaceStyle == style,
+                                onClick = { viewModel.updateGlass { it.copy(surfaceStyle = style) } },
+                                label = { Text(style.label) }
                             )
-                            .clickable { viewModel.updateGlass { it.copy(accentHex = hex) } }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("Màu nhấn", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ACCENT_SWATCHES.forEach { colorHex ->
+                            val selected = glass.accentHex == colorHex
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        viewModel.updateGlass { it.copy(accentHex = colorHex) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(colorHex))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                                            else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Độ mạnh highlight · ${(glass.refraction * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = glass.refraction,
+                        onValueChange = { value ->
+                            viewModel.updateGlass { it.copy(refraction = value) }
+                        },
+                        valueRange = 0f..1f
+                    )
+                    Text(
+                        text = "Tán sắc viền · ${(glass.chromaticAberration * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = glass.chromaticAberration,
+                        onValueChange = { value ->
+                            viewModel.updateGlass { it.copy(chromaticAberration = value) }
+                        },
+                        valueRange = 0f..1f
+                    )
+                    Text(
+                        text = "Độ sáng viền · ${(glass.rimGlow * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = glass.rimGlow,
+                        onValueChange = { value ->
+                            viewModel.updateGlass { it.copy(rimGlow = value) }
+                        },
+                        valueRange = 0f..1f
+                    )
+                    Text(
+                        text = "Độ đậm lớp màu · ${(glass.tintAlpha * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = glass.tintAlpha,
+                        onValueChange = { value ->
+                            viewModel.updateGlass { it.copy(tintAlpha = value) }
+                        },
+                        valueRange = 0.08f..0.65f
+                    )
+
+                    Text(
+                        text = "Lưu ý: shader hiện vẽ lớp màu, highlight và viền trên bề mặt; chưa lấy mẫu nội dung phía sau để tạo khúc xạ nền thực.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-            Text("Khúc xạ thấu kính (Refraction): ${(glass.refraction * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = glass.refraction,
-                onValueChange = { v -> viewModel.updateGlass { it.copy(refraction = v) } },
-                valueRange = 0f..1f
-            )
-
-            Text("Tán sắc cầu vồng viền (Chromatic): ${(glass.chromaticAberration * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = glass.chromaticAberration,
-                onValueChange = { v -> viewModel.updateGlass { it.copy(chromaticAberration = v) } },
-                valueRange = 0f..1f
-            )
-
-            Text("Độ sáng viền kính (Rim Glow): ${(glass.rimGlow * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = glass.rimGlow,
-                onValueChange = { v -> viewModel.updateGlass { it.copy(rimGlow = v) } },
-                valueRange = 0f..1f
-            )
-
-            Text("Độ đậm kính (Tint Alpha): ${(glass.tintAlpha * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = glass.tintAlpha,
-                onValueChange = { v -> viewModel.updateGlass { it.copy(tintAlpha = v) } },
-                valueRange = 0.08f..0.65f
-            )
         }
     }
 
     jsonPreview?.let { json ->
         AlertDialog(
             onDismissRequest = { jsonPreview = null },
-            title = { Text("JSON Request Preview") },
+            title = { Text("JSON request preview") },
             text = {
                 Box(
                     modifier = Modifier
@@ -339,7 +440,9 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { jsonPreview = null }) { Text("Đóng") }
+                TextButton(onClick = { jsonPreview = null }) {
+                    Text("Đóng")
+                }
             }
         )
     }
@@ -348,18 +451,17 @@ fun SettingsScreen(
 @Composable
 private fun SettingsCard(
     title: String,
-    glass: com.snowgemm.openmini.ui.glass.LiquidGlassConfig,
     content: @Composable () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.66f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
-                shape = RoundedCornerShape(22.dp)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+                shape = RoundedCornerShape(20.dp)
             )
             .padding(16.dp)
     ) {
@@ -368,7 +470,7 @@ private fun SettingsCard(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
         content()
     }
 }
@@ -391,6 +493,9 @@ private fun ToggleRow(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f)
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
