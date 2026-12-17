@@ -58,7 +58,7 @@ private fun OpenMiniApp(vm: OpenMiniViewModel = viewModel()) {
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val bottomInset by animateDpAsState(
-        targetValue = if (isImeVisible) 4.dp else 96.dp,
+        targetValue = if (isImeVisible) 4.dp else 108.dp,
         label = "bottomBarInset"
     )
 
