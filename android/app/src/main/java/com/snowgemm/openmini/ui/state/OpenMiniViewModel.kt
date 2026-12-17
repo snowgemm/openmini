@@ -297,6 +297,27 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun renameConversation(id: String, title: String) {
+        val normalizedTitle = title.trim().take(120)
+        if (normalizedTitle.isEmpty()) {
+            _uiState.update { it.copy(errorBanner = "Tên cuộc trò chuyện không được để trống.") }
+            return
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    engine.renameConversation(id, normalizedTitle)
+                    engine.listConversations()
+                }
+            }.onSuccess { conversations ->
+                _uiState.update { it.copy(conversations = conversations) }
+            }.onFailure { error ->
+                _uiState.update { it.copy(errorBanner = error.message) }
+            }
+        }
+    }
+
     fun selectConversation(id: String) {
         viewModelScope.launch {
             val msgs = withContext(Dispatchers.IO) { engine.getMessages(id) }

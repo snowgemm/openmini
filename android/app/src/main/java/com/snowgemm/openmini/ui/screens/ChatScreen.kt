@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,16 +29,22 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -54,11 +62,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.snowgemm.openmini.core.ConversationSummary
 import com.snowgemm.openmini.core.ThinkingMode
 import com.snowgemm.openmini.ui.components.MessageBubble
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     state: OpenMiniUiState,
@@ -67,7 +77,19 @@ fun ChatScreen(
 ) {
     val stream by viewModel.streamingState.collectAsState()
     var inputText by remember { mutableStateOf("") }
-    var showChatsDialog by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var historyQuery by remember { mutableStateOf("") }
+    var renameConversationId by remember { mutableStateOf<String?>(null) }
+    var renameTitle by remember { mutableStateOf("") }
+    var pendingDeleteId by remember { mutableStateOf<String?>(null) }
+    val historySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val filteredConversations = remember(state.conversations, historyQuery) {
+        val query = historyQuery.trim()
+        if (query.isEmpty()) state.conversations
+        else state.conversations.filter { it.title.contains(query, ignoreCase = true) }
+    }
+    val renameTarget = state.conversations.firstOrNull { it.id == renameConversationId }
+    val deleteTarget = state.conversations.firstOrNull { it.id == pendingDeleteId }
     val listState = rememberLazyListState()
     val activeTitle = state.conversations
         .firstOrNull { it.id == state.activeConversationId }
@@ -101,7 +123,7 @@ fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = { showChatsDialog = true },
+                onClick = { showHistorySheet = true },
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
@@ -329,65 +351,192 @@ fun ChatScreen(
         }
     }
 
-    if (showChatsDialog) {
-        AlertDialog(
-            onDismissRequest = { showChatsDialog = false },
-            title = { Text("Cuộc trò chuyện") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    state.conversations.forEach { conversation ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    viewModel.selectConversation(conversation.id)
-                                    showChatsDialog = false
-                                }
-                                .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+    if (showHistorySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showHistorySheet = false },
+            sheetState = historySheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.84f)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Lịch sử chat",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${state.conversations.size} cuộc trò chuyện",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.createNewConversation()
+                            showHistorySheet = false
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Text(" Mới")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = historyQuery,
+                    onValueChange = { historyQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("Tìm cuộc trò chuyện") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    if (filteredConversations.isEmpty()) {
+                        item(key = "history_empty") {
                             Text(
-                                text = conversation.title,
-                                fontWeight = if (conversation.id == state.activeConversationId) {
-                                    FontWeight.SemiBold
-                                } else {
-                                    FontWeight.Normal
-                                },
-                                color = if (conversation.id == state.activeConversationId) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                text = "Không tìm thấy cuộc trò chuyện phù hợp.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 20.dp)
                             )
-                            IconButton(
-                                onClick = { viewModel.deleteConversation(conversation.id) },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Xóa cuộc trò chuyện",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        }
+                    } else {
+                        items(filteredConversations, key = { it.id }) { conversation ->
+                            ConversationHistoryItem(
+                                conversation = conversation,
+                                selected = conversation.id == state.activeConversationId,
+                                onSelect = {
+                                    viewModel.selectConversation(conversation.id)
+                                    showHistorySheet = false
+                                },
+                                onRename = {
+                                    renameTitle = conversation.title
+                                    renameConversationId = conversation.id
+                                },
+                                onDelete = { pendingDeleteId = conversation.id }
+                            )
                         }
                     }
                 }
+            }
+        }
+    }
+
+    renameTarget?.let { conversation ->
+        AlertDialog(
+            onDismissRequest = { renameConversationId = null },
+            title = { Text("Đổi tên cuộc trò chuyện") },
+            text = {
+                OutlinedTextField(
+                    value = renameTitle,
+                    onValueChange = { renameTitle = it },
+                    singleLine = true,
+                    label = { Text("Tên cuộc trò chuyện") },
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
                 TextButton(
+                    enabled = renameTitle.isNotBlank() &&
+                        renameTitle.trim() != conversation.title,
                     onClick = {
-                        viewModel.createNewConversation()
-                        showChatsDialog = false
+                        viewModel.renameConversation(conversation.id, renameTitle)
+                        renameConversationId = null
                     }
-                ) { Text("Chat mới") }
+                ) { Text("Lưu tên") }
             },
             dismissButton = {
-                TextButton(onClick = { showChatsDialog = false }) { Text("Đóng") }
+                TextButton(onClick = { renameConversationId = null }) { Text("Hủy") }
             }
         )
+    }
+
+    deleteTarget?.let { conversation ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            title = { Text("Xóa cuộc trò chuyện?") },
+            text = { Text("“${conversation.title}” và các tin nhắn bên trong sẽ bị xóa.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteConversation(conversation.id)
+                        pendingDeleteId = null
+                    }
+                ) { Text("Xóa") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }) { Text("Giữ lại") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ConversationHistoryItem(
+    conversation: ConversationSummary,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f)
+            )
+            .clickable(onClick = onSelect)
+            .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = conversation.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${conversation.messageCount} tin nhắn",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(onClick = onRename, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Rounded.Edit,
+                contentDescription = "Đổi tên cuộc trò chuyện",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Rounded.DeleteOutline,
+                contentDescription = "Xóa cuộc trò chuyện",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
