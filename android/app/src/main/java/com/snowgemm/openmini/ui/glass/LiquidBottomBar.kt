@@ -57,7 +57,7 @@ fun LiquidBottomBar(
             .clip(shape)
             .liquidGlassSurface(
                 config = glassConfig.copy(
-                    tintAlpha = (glassConfig.tintAlpha * 0.78f).coerceIn(0.16f, 0.65f),
+                    tintAlpha = glassConfig.tintAlpha * 0.78f,
                     rimGlow = (glassConfig.rimGlow * 1.18f).coerceAtMost(1f)
                 ),
                 shape = shape,
