@@ -79,7 +79,7 @@ private val PROVIDER_OPTIONS = listOf(
         "OpenRouter",
         "Một API, nhiều model",
         "https://openrouter.ai/api/v1",
-        "openrouter/auto",
+        "openrouter/free",
         Icons.Rounded.Hub
     ),
     ProviderOption(
