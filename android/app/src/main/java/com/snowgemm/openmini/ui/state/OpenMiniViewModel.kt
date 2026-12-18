@@ -2,7 +2,6 @@ package com.snowgemm.openmini.ui.state
 
 import android.app.Application
 import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.snowgemm.openmini.core.ChatMessage
@@ -27,6 +26,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.net.URI
+import java.security.MessageDigest
 import org.json.JSONObject
 
 data class UsageStats(
@@ -105,7 +106,9 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
     private fun loadGenerationSettings(): GenerationSettings {
         val savedBaseUrl = prefs.getString("base_url", "https://generativelanguage.googleapis.com")
             ?: "https://generativelanguage.googleapis.com"
-        val base = defaultGenerationSettings(keyStore.loadApiKey(providerIdFor(savedBaseUrl)))
+        val base = defaultGenerationSettings(
+            loadApiKeyFor(savedBaseUrl, migrateLegacyCustom = true)
+        )
         val storedModel = prefs.getString("model", base.model) ?: base.model
         val migratedModel = when {
             storedModel.startsWith("gemini-2.5") -> "gemini-3.8-flash"
@@ -192,7 +195,7 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
     fun selectProvider(baseUrl: String, model: String) {
         val provider = providerIdFor(baseUrl)
-        val providerKey = keyStore.loadApiKey(provider)
+        val providerKey = loadApiKeyFor(baseUrl)
         updateGeneration { current ->
             current.copy(
                 baseUrl = baseUrl,
@@ -276,7 +279,14 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
 
     private fun providerIdFor(baseUrl: String): String {
-        val host = Uri.parse(baseUrl).host?.lowercase().orEmpty()
+        val uri = runCatching { URI(baseUrl.trim()) }.getOrNull()
+        val host = uri?.host?.lowercase().orEmpty()
+        if (uri?.scheme?.equals("https", ignoreCase = true) != true ||
+            (uri.port != -1 && uri.port != 443) ||
+            uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null
+        ) {
+            return "custom"
+        }
         return when (host) {
             "generativelanguage.googleapis.com" -> "gemini"
             "openrouter.ai" -> "openrouter"
@@ -288,6 +298,52 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             "api.x.ai" -> "xai"
             else -> "custom"
         }
+    }
+
+    private fun providerKeyIdFor(baseUrl: String): String {
+        val providerId = providerIdFor(baseUrl)
+        if (providerId != "custom") return providerId
+
+        val trimmedBaseUrl = baseUrl.trim()
+        val uri = runCatching { URI(trimmedBaseUrl).normalize() }.getOrNull()
+        val canonicalBaseUrl = if (uri?.host != null && uri.rawUserInfo == null &&
+            uri.rawQuery == null && uri.rawFragment == null
+        ) {
+            val scheme = uri.scheme?.lowercase().orEmpty()
+            val host = uri.host.lowercase()
+            val port = if (uri.port == -1 ||
+                (scheme == "https" && uri.port == 443) ||
+                (scheme == "http" && uri.port == 80)
+            ) "" else ":${uri.port}"
+            val path = uri.rawPath.orEmpty().trimEnd('/')
+            "$scheme://$host$port$path"
+        } else {
+            trimmedBaseUrl.trimEnd('/')
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(canonicalBaseUrl.toByteArray(Charsets.UTF_8))
+            .take(20)
+            .joinToString("") { byte ->
+                (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+            }
+        // SecureKeyStore stores at most 48 characters; this remains unique to this endpoint.
+        return "custom_$digest"
+    }
+
+    private fun loadApiKeyFor(baseUrl: String, migrateLegacyCustom: Boolean = false): String {
+        val keyId = providerKeyIdFor(baseUrl)
+        val storedKey = keyStore.loadApiKey(keyId)
+        if (!migrateLegacyCustom || providerIdFor(baseUrl) != "custom") return storedKey
+
+        val legacyKey = keyStore.loadApiKey("custom")
+        if (legacyKey.isBlank()) return storedKey
+
+        val migrated = storedKey.isNotBlank() || runCatching {
+            keyStore.saveApiKey(keyId, legacyKey)
+        }.isSuccess
+        if (migrated) runCatching { keyStore.saveApiKey("custom", "") }
+        return storedKey.ifBlank { legacyKey }
     }
 
     fun exportSettingsJson(): String {
@@ -355,17 +411,26 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             val importedBaseUrl = generationJson
                 .optString("base_url", current.generation.baseUrl)
                 .trim()
-            val parsedBaseUrl = Uri.parse(importedBaseUrl)
+            val parsedBaseUrl = URI(importedBaseUrl)
             require(parsedBaseUrl.scheme.equals("https", ignoreCase = true) &&
-                !parsedBaseUrl.host.isNullOrBlank()) {
+                !parsedBaseUrl.host.isNullOrBlank() &&
+                parsedBaseUrl.rawUserInfo == null &&
+                parsedBaseUrl.rawQuery == null &&
+                parsedBaseUrl.rawFragment == null &&
+                parsedBaseUrl.path.orEmpty().split('/').none { it == ".." }
+            ) {
                 "API Base URL phải là HTTPS hợp lệ."
             }
 
             val provider = providerIdFor(importedBaseUrl)
-            val apiKey = if (provider == providerIdFor(current.generation.baseUrl)) {
+            require(provider != "gemini" || parsedBaseUrl.path.isNullOrEmpty() || parsedBaseUrl.path == "/") {
+                "Gemini API Base URL không được chứa đường dẫn tùy chỉnh."
+            }
+            val importedKeyId = providerKeyIdFor(importedBaseUrl)
+            val apiKey = if (importedKeyId == providerKeyIdFor(current.generation.baseUrl)) {
                 current.generation.apiKey
             } else {
-                keyStore.loadApiKey(provider)
+                loadApiKeyFor(importedBaseUrl)
             }
             val importedModel = generationJson
                 .optString("model", current.generation.model)
@@ -518,9 +583,11 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch(Dispatchers.IO) {
                 keyStoreWriteMutex.withLock {
                     // Skip stale keystroke writes; the latest value wins.
-                    if (_uiState.value.generation.apiKey == updated.apiKey) {
+                    if (_uiState.value.generation.baseUrl == updated.baseUrl &&
+                        _uiState.value.generation.apiKey == updated.apiKey
+                    ) {
                         val saveError = runCatching {
-                            keyStore.saveApiKey(providerIdFor(updated.baseUrl), updated.apiKey)
+                            keyStore.saveApiKey(providerKeyIdFor(updated.baseUrl), updated.apiKey)
                         }.exceptionOrNull()
                         if (saveError != null) {
                             withContext(Dispatchers.Main) {
