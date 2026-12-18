@@ -136,7 +136,6 @@ pub fn build_request_body(
 
 fn dispatch_chunk(
     raw: &str,
-    thought: &mut String,
     text: &mut String,
     callback: &dyn StreamCallback,
 ) -> Result<(), OpenMiniError> {
@@ -160,16 +159,6 @@ fn dispatch_chunk(
     }
 
     if let Some(delta) = value.pointer("/choices/0/delta") {
-        let reasoning = delta
-            .get("reasoning")
-            .or_else(|| delta.get("reasoning_content"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if !reasoning.is_empty() {
-            thought.push_str(reasoning);
-            callback.on_thought_delta(reasoning.to_string());
-        }
-
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
             text.push_str(content);
@@ -325,7 +314,6 @@ pub async fn stream_chat_completions(
         });
     }
 
-    let mut thought = String::new();
     let mut text = String::new();
     let mut reader = ByteSseLineReader::new();
     let mut stream = response.bytes_stream();
@@ -335,7 +323,7 @@ pub async fn stream_chat_completions(
             cancel = cancel_rx.wait_for(|value| *value) => {
                 if cancel.is_ok() {
                     return Ok(StreamOutcome {
-                        full_thought: thought,
+                        full_thought: String::new(),
                         full_text: text,
                         cancelled: true,
                     });
@@ -348,7 +336,7 @@ pub async fn stream_chat_completions(
                 Some(Ok(bytes)) => {
                     for line in reader.push_bytes(&bytes) {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                            dispatch_chunk(data, &mut text, callback)?;
                         }
                     }
                 }
@@ -360,7 +348,7 @@ pub async fn stream_chat_completions(
                 None => {
                     if let Some(line) = reader.flush_remaining() {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                            dispatch_chunk(data, &mut text, callback)?;
                         }
                     }
                     break;
@@ -370,7 +358,7 @@ pub async fn stream_chat_completions(
     }
 
     Ok(StreamOutcome {
-        full_thought: thought,
+        full_thought: String::new(),
         full_text: text,
         cancelled: false,
     })
@@ -495,6 +483,43 @@ mod tests {
         assert!(normalize_base_url("http://api.example.com/v1").is_err());
         assert!(normalize_base_url("https://user:pass@api.example.com/v1").is_err());
         assert!(normalize_base_url("https://api.example.com/v1?key=secret").is_err());
+    }
+
+    #[derive(Default)]
+    struct RecordingCallback {
+        text: std::sync::Mutex<String>,
+    }
+
+    impl StreamCallback for RecordingCallback {
+        fn on_thought_delta(&self, _text: String) {
+            panic!("raw reasoning must never be forwarded to the UI");
+        }
+
+        fn on_text_delta(&self, text: String) {
+            self.text.lock().unwrap().push_str(&text);
+        }
+
+        fn on_usage(&self, _prompt_tokens: u32, _thought_tokens: u32, _output_tokens: u32) {}
+
+        fn on_complete(&self, _full_thought: String, _full_text: String) {}
+
+        fn on_error(&self, _error_message: String) {}
+    }
+
+    #[test]
+    fn reasoning_deltas_are_ignored_while_visible_content_is_forwarded() {
+        let callback = RecordingCallback::default();
+        let mut visible_text = String::new();
+
+        dispatch_chunk(
+            r#"{"choices":[{"delta":{"reasoning_content":"private reasoning","content":"visible answer"}}]}"#,
+            &mut visible_text,
+            &callback,
+        )
+        .unwrap();
+
+        assert_eq!(visible_text, "visible answer");
+        assert_eq!(*callback.text.lock().unwrap(), "visible answer");
     }
 
     #[test]
