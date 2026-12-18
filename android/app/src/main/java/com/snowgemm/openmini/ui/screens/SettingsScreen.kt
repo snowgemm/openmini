@@ -1,5 +1,8 @@
 package com.snowgemm.openmini.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -79,6 +83,33 @@ fun SettingsScreen(
     val isOpenRouterProvider = generation.baseUrl.contains("openrouter.ai")
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var jsonPreview by remember { mutableStateOf<String?>(null) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            backupMessage = runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(viewModel.exportSettingsJson())
+                } ?: error("Không thể mở file để ghi.")
+                "Đã xuất cấu hình. API key và lịch sử chat không nằm trong file sao lưu."
+            }.getOrElse { "Xuất cấu hình thất bại: ${it.message}" }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupMessage = runCatching {
+                val json = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() }
+                    ?: error("Không thể đọc file.")
+                viewModel.importSettingsJson(json)
+                    ?: "Đã khôi phục cài đặt. API key được giữ từ kho lưu trữ bảo mật của thiết bị."
+            }.getOrElse { "Khôi phục thất bại: ${it.message}" }
+        }
+    }
     var accentInput by rememberSaveable(glass.accentHex) {
         mutableStateOf("#%06X".format(glass.accentHex and 0xFFFFFF))
     }
@@ -557,7 +588,7 @@ fun SettingsScreen(
                     )
                 }
 
-                else -> SettingsCard(title = "Kiểu chữ") {
+                3 -> SettingsCard(title = "Kiểu chữ") {
                     Text("Font nội dung", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -595,8 +626,42 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                else -> SettingsCard(title = "Sao lưu & khôi phục") {
+                    Text(
+                        text = "Xuất hoặc nhập theme, bố cục chat, Thinking và tham số sinh. API key và nội dung hội thoại không được đưa vào file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { exportBackupLauncher.launch("openmini-config.json") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Xuất cấu hình JSON") }
+                    OutlinedButton(
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Nhập cấu hình JSON") }
+                    Text(
+                        text = "Khi chuyển provider, OpenMini giữ API key đã lưu an toàn trên thiết bị thay vì nhập key từ file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+    }
+
+    backupMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { backupMessage = null },
+            title = { Text("Sao lưu cấu hình") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { backupMessage = null }) { Text("Đóng") }
+            }
+        )
     }
 
     jsonPreview?.let { json ->
