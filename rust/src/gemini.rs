@@ -290,11 +290,7 @@ impl SseEventBuffer {
     }
 }
 
-fn dispatch_sse_event(
-    data: &str,
-    full_text: &mut String,
-    callback: &dyn StreamCallback,
-) {
+fn dispatch_sse_event(data: &str, full_text: &mut String, callback: &dyn StreamCallback) {
     let data_trimmed = data.trim();
     if data_trimmed.is_empty() || data_trimmed == "[DONE]" {
         return;

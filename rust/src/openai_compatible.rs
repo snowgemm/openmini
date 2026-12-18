@@ -134,11 +134,7 @@ pub fn build_request_body(
     Ok(body)
 }
 
-fn emit_visible_content(
-    content: String,
-    text: &mut String,
-    callback: &dyn StreamCallback,
-) {
+fn emit_visible_content(content: String, text: &mut String, callback: &dyn StreamCallback) {
     if !content.is_empty() {
         text.push_str(&content);
         callback.on_text_delta(content);
@@ -155,7 +151,11 @@ fn append_filtered_content(
     pending.push_str(content);
 
     loop {
-        let marker = if *inside_thought { "</think>" } else { "<think>" };
+        let marker = if *inside_thought {
+            "</think>"
+        } else {
+            "<think>"
+        };
         if let Some(marker_start) = pending.find(marker) {
             if !*inside_thought && marker_start > 0 {
                 let visible: String = pending.drain(..marker_start).collect();
@@ -222,13 +222,7 @@ fn dispatch_chunk(
     if let Some(delta) = value.pointer("/choices/0/delta") {
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
-            append_filtered_content(
-                content,
-                inside_thought,
-                pending_content,
-                text,
-                callback,
-            );
+            append_filtered_content(content, inside_thought, pending_content, text, callback);
         }
     }
 
@@ -443,12 +437,7 @@ pub async fn stream_chat_completions(
         }
     }
 
-    flush_filtered_content(
-        inside_thought,
-        &mut pending_content,
-        &mut text,
-        callback,
-    );
+    flush_filtered_content(inside_thought, &mut pending_content, &mut text, callback);
 
     Ok(StreamOutcome {
         full_thought: String::new(),
