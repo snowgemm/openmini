@@ -76,7 +76,7 @@ half4 main(float2 fragCoord) {
     // Preserve translucency instead of forcing every glass surface to an opaque 32% minimum.
     float alpha = clamp(
         iTintAlpha * 0.42 + rim * 0.045 * iRimGlow + crispRim * 0.035 + lensHighlight * 0.018,
-        0.06,
+        0.0,
         0.30
     );
     return half4(color, alpha);
@@ -114,7 +114,7 @@ fun Modifier.liquidGlassSurface(
                         shader.setFloatUniform("iFocus", focusX.coerceIn(0f, 1f), focusY.coerceIn(0f, 1f))
                         shader.setFloatUniform("iRefraction", config.refraction.coerceIn(0f, 1f))
                         shader.setFloatUniform("iDispersion", config.chromaticAberration.coerceIn(0f, 1f))
-                        shader.setFloatUniform("iTintAlpha", config.tintAlpha.coerceIn(0.06f, 0.75f))
+                        shader.setFloatUniform("iTintAlpha", config.tintAlpha.coerceIn(0f, 0.75f))
                         shader.setFloatUniform("iRimGlow", config.rimGlow.coerceIn(0f, 1f))
                         shader.setFloatUniform("iTintColor", tint.red, tint.green, tint.blue, 1f)
                         shader.setFloatUniform("iAccentColor", accent.red, accent.green, accent.blue, 1f)
@@ -151,7 +151,7 @@ private fun Modifier.frostedFallback(
     isLight: Boolean,
     accent: Color
 ): Modifier {
-    val fallbackAlpha = (config.tintAlpha * 0.30f + 0.12f).coerceIn(0.14f, 0.34f)
+    val fallbackAlpha = (config.tintAlpha * 0.30f + 0.12f).coerceIn(0f, 0.34f)
     val bg = if (isLight) {
         Color(0xFFF7FAFF).copy(alpha = fallbackAlpha)
     } else {
