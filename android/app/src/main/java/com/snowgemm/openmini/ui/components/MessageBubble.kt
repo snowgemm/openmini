@@ -157,8 +157,8 @@ fun MessageBubble(
                             Modifier
                                 .liquidGlassSurface(
                                     config = glassConfig.copy(
-                                        tintAlpha = (glassConfig.tintAlpha * 0.58f).coerceIn(0.12f, 0.52f),
-                                        rimGlow = (glassConfig.rimGlow * 0.8f).coerceAtMost(1f)
+                                        tintAlpha = glassConfig.tintAlpha * 0.58f,
+                                        rimGlow = glassConfig.rimGlow * 0.8f
                                     ),
                                     shape = assistantShape,
                                     focusX = 0.18f,
