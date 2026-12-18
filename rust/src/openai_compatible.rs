@@ -83,9 +83,8 @@ pub fn build_request_body(
     let is_openrouter = reqwest::Url::parse(&config.base_url)
         .ok()
         .and_then(|url| {
-            url.host_str().map(|host| {
-                host == "openrouter.ai" || host.ends_with(".openrouter.ai")
-            })
+            url.host_str()
+                .map(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
         })
         .unwrap_or(false);
 
