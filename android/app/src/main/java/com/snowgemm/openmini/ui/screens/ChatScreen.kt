@@ -22,8 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -57,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,6 +70,13 @@ import com.snowgemm.openmini.ui.components.MessageBubble
 import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
+
+private data class StarterPrompt(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val prompt: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -198,7 +208,9 @@ fun ChatScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -218,10 +230,12 @@ fun ChatScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        text = "OPENMINI  ·  GEMINI",
+                        text = "OPENMINI  ·  ${state.generation.model}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -248,17 +262,32 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         listOf(
-                            Triple(Icons.Rounded.AutoAwesome, "Giải thích điều khó", "Tìm hiểu một khái niệm mới"),
-                            Triple(Icons.Rounded.Edit, "Lên ý tưởng", "Khơi gợi hướng đi cho dự án"),
-                            Triple(Icons.Rounded.Search, "Cải thiện đoạn code", "Rà soát và đề xuất cách sửa")
-                        ).forEach { (icon, title, subtitle) ->
+                            StarterPrompt(
+                                Icons.Rounded.AutoAwesome,
+                                "Giải thích điều khó",
+                                "Tìm hiểu một khái niệm mới",
+                                "Giải thích giúp mình một khái niệm khó hiểu"
+                            ),
+                            StarterPrompt(
+                                Icons.Rounded.Edit,
+                                "Lên ý tưởng",
+                                "Khơi gợi hướng đi cho dự án",
+                                "Giúp mình lên ý tưởng cho một dự án"
+                            ),
+                            StarterPrompt(
+                                Icons.Rounded.Search,
+                                "Cải thiện đoạn code",
+                                "Rà soát và đề xuất cách sửa",
+                                "Rà soát và đề xuất cách cải thiện đoạn code này:"
+                            )
+                        ).forEach { suggestion ->
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .liquidGlassSurface(
                                         config = state.glass.copy(
-                                            tintAlpha = (state.glass.tintAlpha * 0.44f).coerceIn(0.12f, 0.38f),
-                                            rimGlow = (state.glass.rimGlow * 0.72f).coerceAtMost(1f)
+                                            tintAlpha = state.glass.tintAlpha * 0.44f,
+                                            rimGlow = state.glass.rimGlow * 0.72f
                                         ),
                                         shape = RoundedCornerShape(18.dp),
                                         focusX = 0.14f,
@@ -266,11 +295,7 @@ fun ChatScreen(
                                         borderWidth = 0.75.dp
                                     )
                                     .clickable {
-                                        inputText = when (title) {
-                                            "Giải thích điều khó" -> "Giải thích giúp mình một khái niệm khó hiểu"
-                                            "Lên ý tưởng" -> "Giúp mình lên ý tưởng cho một dự án"
-                                            else -> "Rà soát và đề xuất cách cải thiện đoạn code này:"
-                                        }
+                                        inputText = suggestion.prompt
                                     },
                                 shape = RoundedCornerShape(18.dp),
                                 color = Color.Transparent,
@@ -287,7 +312,7 @@ fun ChatScreen(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = icon,
+                                                imageVector = suggestion.icon,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.size(19.dp)
@@ -297,13 +322,13 @@ fun ChatScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = title,
+                                            text = suggestion.title,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = subtitle,
+                                            text = suggestion.subtitle,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -364,7 +389,7 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
                 .liquidGlassSurface(
-                    config = state.glass.copy(tintAlpha = (state.glass.tintAlpha * 0.9f).coerceAtLeast(0.12f)),
+                    config = state.glass.copy(tintAlpha = state.glass.tintAlpha * 0.9f),
                     shape = RoundedCornerShape(26.dp),
                     borderWidth = 1.dp
                 )
