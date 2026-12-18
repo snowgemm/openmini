@@ -72,6 +72,11 @@ private val ACCENT_SWATCHES = listOf(
     0xFF22D3EE
 )
 
+private fun settingsCardGlass(glass: LiquidGlassConfig): LiquidGlassConfig = glass.copy(
+    tintAlpha = glass.tintAlpha * 0.58f,
+    rimGlow = glass.rimGlow * 0.68f
+)
+
 private fun isProviderEndpoint(baseUrl: String, host: String): Boolean = runCatching {
     val uri = URI(baseUrl.trim())
     uri.scheme.equals("https", ignoreCase = true) &&
@@ -398,7 +403,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .height(56.dp)
                             .liquidGlassSurface(
-                                config = glass,
+                                config = settingsCardGlass(glass),
                                 shape = RoundedCornerShape(20.dp),
                                 focusX = 0.34f,
                                 focusY = 0.28f,
@@ -715,10 +720,7 @@ private fun SettingsCard(
         modifier = Modifier
             .fillMaxWidth()
             .liquidGlassSurface(
-                config = glass.copy(
-                    tintAlpha = (glass.tintAlpha * 0.58f).coerceIn(0.12f, 0.46f),
-                    rimGlow = (glass.rimGlow * 0.68f).coerceAtMost(1f)
-                ),
+                config = settingsCardGlass(glass),
                 shape = RoundedCornerShape(20.dp),
                 focusX = 0.12f,
                 focusY = 0.06f,
