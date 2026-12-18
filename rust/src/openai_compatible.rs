@@ -436,4 +436,45 @@ mod tests {
         assert!(normalize_base_url("https://user:pass@api.example.com/v1").is_err());
         assert!(normalize_base_url("https://api.example.com/v1?key=secret").is_err());
     }
+
+    #[test]
+    fn openrouter_payload_uses_completion_tokens_top_k_and_reasoning_effort() {
+        let mut cfg = config();
+        cfg.thinking_mode = ThinkingMode::Level;
+        cfg.thinking_level = ThinkingLevel::High;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert_eq!(body["max_completion_tokens"], 2048);
+        assert!(body.get("max_tokens").is_none());
+        assert_eq!(body["top_k"], 40);
+        assert_eq!(body["reasoning"]["effort"], "high");
+        assert!(body.get("include_reasoning").is_none());
+    }
+
+    #[test]
+    fn openrouter_budget_is_forwarded_as_reasoning_max_tokens() {
+        let mut cfg = config();
+        cfg.thinking_mode = ThinkingMode::Budget;
+        cfg.thinking_budget = 4096;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert_eq!(body["reasoning"]["max_tokens"], 4096);
+        assert!(body["reasoning"].get("effort").is_none());
+    }
+
+    #[test]
+    fn non_openrouter_payload_omits_openrouter_specific_options() {
+        let mut cfg = config();
+        cfg.base_url = "https://api.deepseek.com".into();
+        cfg.thinking_mode = ThinkingMode::Level;
+        cfg.top_k = 40;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert!(body.get("top_k").is_none());
+        assert!(body.get("reasoning").is_none());
+        assert_eq!(body["max_tokens"], 2048);
+    }
 }
