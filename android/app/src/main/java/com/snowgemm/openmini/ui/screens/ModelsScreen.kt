@@ -190,8 +190,8 @@ fun ModelsScreen(
                     .fillMaxWidth()
                     .liquidGlassSurface(
                         config = state.glass.copy(
-                            tintAlpha = (state.glass.tintAlpha * 0.58f).coerceIn(0.12f, 0.46f),
-                            rimGlow = (state.glass.rimGlow * 0.68f).coerceAtMost(1f)
+                            tintAlpha = state.glass.tintAlpha * 0.58f,
+                            rimGlow = state.glass.rimGlow * 0.68f
                         ),
                         shape = RoundedCornerShape(20.dp),
                         focusX = 0.12f,
