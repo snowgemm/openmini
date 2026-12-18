@@ -334,7 +334,12 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
     private fun loadApiKeyFor(baseUrl: String, migrateLegacyCustom: Boolean = false): String {
         val keyId = providerKeyIdFor(baseUrl)
         val storedKey = keyStore.loadApiKey(keyId)
-        if (!migrateLegacyCustom || providerIdFor(baseUrl) != "custom") return storedKey
+        if (!migrateLegacyCustom) return storedKey
+        if (providerIdFor(baseUrl) != "custom") {
+            // A legacy custom key cannot be safely assigned to a future custom endpoint.
+            keyStore.saveApiKey("custom", "")
+            return storedKey
+        }
 
         val legacyKey = keyStore.loadApiKey("custom")
         if (legacyKey.isBlank()) return storedKey
