@@ -64,14 +64,75 @@ pub fn build_request_body(
         }));
     }
 
-    Ok(json!({
+    if !config.temperature.is_finite() || !(0.0..=2.0).contains(&config.temperature) {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Temperature phải nằm trong khoảng 0 đến 2.".to_string(),
+        });
+    }
+    if !config.top_p.is_finite() || !(0.0..=1.0).contains(&config.top_p) {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Top-P phải nằm trong khoảng 0 đến 1.".to_string(),
+        });
+    }
+    if config.max_output_tokens == 0 {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Max output tokens phải lớn hơn 0.".to_string(),
+        });
+    }
+
+    let is_openrouter = reqwest::Url::parse(&config.base_url)
+        .ok()
+        .and_then(|url| {
+            url.host_str().map(|host| {
+                host == "openrouter.ai" || host.ends_with(".openrouter.ai")
+            })
+        })
+        .unwrap_or(false);
+
+    let mut body = json!({
         "model": model,
         "messages": messages,
         "temperature": config.temperature,
         "top_p": config.top_p,
-        "max_tokens": config.max_output_tokens,
         "stream": true
-    }))
+    });
+
+    if let Some(object) = body.as_object_mut() {
+        if is_openrouter {
+            // OpenRouter recommends max_completion_tokens over deprecated max_tokens.
+            object.insert(
+                "max_completion_tokens".to_string(),
+                json!(config.max_output_tokens),
+            );
+            // top_k is opt-in: many routed providers do not support it.
+            if config.top_k > 0 {
+                object.insert("top_k".to_string(), json!(config.top_k));
+            }
+
+            // Never request raw reasoning text. Only map the control level/budget.
+            let reasoning = match config.thinking_mode {
+                crate::ThinkingMode::Level => Some(json!({
+                    "effort": config.thinking_level.as_api_str()
+                })),
+                crate::ThinkingMode::Budget if config.thinking_budget > 0 => Some(json!({
+                    "max_tokens": config.thinking_budget
+                })),
+                crate::ThinkingMode::Budget => {
+                    return Err(OpenMiniError::InvalidConfig {
+                        details: "Thinking budget phải lớn hơn 0.".to_string(),
+                    });
+                }
+                crate::ThinkingMode::Dynamic | crate::ThinkingMode::Off => None,
+            };
+            if let Some(reasoning) = reasoning {
+                object.insert("reasoning".to_string(), reasoning);
+            }
+        } else {
+            object.insert("max_tokens".to_string(), json!(config.max_output_tokens));
+        }
+    }
+
+    Ok(body)
 }
 
 fn dispatch_chunk(
