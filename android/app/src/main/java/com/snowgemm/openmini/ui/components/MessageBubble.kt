@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
+import com.snowgemm.openmini.ui.state.ChatAppearanceConfig
+import com.snowgemm.openmini.ui.state.ChatLayoutMode
 
 private sealed interface ContentBlock {
     data class TextBlock(val text: String) : ContentBlock
@@ -102,6 +104,7 @@ fun MessageBubble(
     modelLabel: String,
     isStreaming: Boolean,
     glassConfig: LiquidGlassConfig,
+    appearance: ChatAppearanceConfig = ChatAppearanceConfig(),
     onRegenerate: (() -> Unit)? = null
 ) {
     val isUser = role == "user"
@@ -110,13 +113,18 @@ fun MessageBubble(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = (appearance.messageGapDp / 2f).dp),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
-        if (isUser) {
+        if (isUser && appearance.layout != ChatLayoutMode.DOCUMENT) {
             Surface(
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp),
+                shape = RoundedCornerShape(
+                    appearance.cornerRadiusDp.dp,
+                    appearance.cornerRadiusDp.dp,
+                    6.dp,
+                    appearance.cornerRadiusDp.dp
+                ),
                 modifier = Modifier.widthIn(max = 310.dp)
             ) {
                 SelectionContainer {
@@ -128,17 +136,39 @@ fun MessageBubble(
                     )
                 }
             }
+        } else if (isUser) {
+            SelectionContainer {
+                Text(
+                    text = content,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                )
+            }
         } else {
+            val assistantShape = RoundedCornerShape(appearance.cornerRadiusDp.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                    .padding(horizontal = 4.dp, vertical = (appearance.messageGapDp / 2f).dp)
+                    .then(
+                        if (appearance.layout == ChatLayoutMode.BUBBLE) {
+                            Modifier
+                                .clip(assistantShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), assistantShape)
+                                .padding(14.dp)
+                        } else {
+                            Modifier.padding(vertical = 8.dp)
+                        }
+                    )
             ) {
                 if (thought.isNotBlank()) {
                     ThinkingCard(
                         thoughtText = thought,
                         isLive = isStreaming && content.isBlank(),
-                        glassConfig = glassConfig
+                        glassConfig = glassConfig,
+                        appearance = appearance
                     )
                     Spacer(Modifier.height(10.dp))
                 }

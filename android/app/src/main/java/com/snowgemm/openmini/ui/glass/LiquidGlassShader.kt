@@ -91,7 +91,7 @@ fun Modifier.liquidGlassSurface(
     focusY: Float = 0.5f,
     borderWidth: Dp = 1.dp
 ): Modifier {
-    val isLight = config.surfaceStyle == AppSurfaceStyle.LIGHT
+    val isLight = config.surfaceStyle.isLight
     val accent = Color(config.accentHex)
 
     return when (config.effectiveMode) {
@@ -130,9 +130,10 @@ fun Modifier.liquidGlassSurface(
 
         LiquidGlassMode.OFF -> {
             val solid = when (config.surfaceStyle) {
-                AppSurfaceStyle.LIGHT -> Color(0xFFF3F5FA)
+                AppSurfaceStyle.LIGHT, AppSurfaceStyle.PAPER -> Color(0xFFF3F5FA)
                 AppSurfaceStyle.AMOLED -> Color(0xFF10131A)
-                AppSurfaceStyle.MIDNIGHT -> Color(0xFF171E30)
+                AppSurfaceStyle.MIDNIGHT, AppSurfaceStyle.CATPPUCCIN,
+                AppSurfaceStyle.NORD, AppSurfaceStyle.CYBER -> Color(0xFF171E30)
             }
             val border = if (isLight) Color(0x22000000) else Color(0x26FFFFFF)
             this

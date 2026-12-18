@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.snowgemm.openmini.core.ConversationSummary
 import com.snowgemm.openmini.core.ThinkingMode
 import com.snowgemm.openmini.ui.components.MessageBubble
+import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 
@@ -104,9 +105,12 @@ fun ChatScreen(
     val isCurrentStream = stream.isStreaming &&
         stream.conversationId == state.activeConversationId
 
-    LaunchedEffect(state.messages.size, stream.isStreaming) {
+    LaunchedEffect(state.messages.size, stream.isStreaming, state.appearance.reduceMotion) {
         val total = state.messages.size + if (isCurrentStream) 1 else 0
-        if (total > 0) listState.animateScrollToItem(total - 1)
+        if (total > 0) {
+            if (state.appearance.reduceMotion) listState.scrollToItem(total - 1)
+            else listState.animateScrollToItem(total - 1)
+        }
     }
 
     Column(
@@ -267,6 +271,7 @@ fun ChatScreen(
                         modelLabel = message.model,
                         isStreaming = false,
                         glassConfig = state.glass,
+                        appearance = state.appearance,
                         onRegenerate = if (isLastAssistant) {
                             { viewModel.regenerateLast() }
                         } else {
@@ -278,11 +283,12 @@ fun ChatScreen(
                     item(key = "streaming_live") {
                         MessageBubble(
                             role = "model",
-                            thought = stream.thought,
+                            thought = if (stream.isThinking) "thinking" else "",
                             content = stream.text,
                             modelLabel = state.generation.model,
                             isStreaming = true,
-                            glassConfig = state.glass
+                            glassConfig = state.glass,
+                            appearance = state.appearance
                         )
                     }
                 }
@@ -293,8 +299,11 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surface)
+                .liquidGlassSurface(
+                    config = state.glass.copy(tintAlpha = (state.glass.tintAlpha * 0.9f).coerceAtLeast(0.12f)),
+                    shape = RoundedCornerShape(26.dp),
+                    borderWidth = 1.dp
+                )
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
