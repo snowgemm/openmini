@@ -134,9 +134,70 @@ pub fn build_request_body(
     Ok(body)
 }
 
+fn emit_visible_content(
+    content: String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    if !content.is_empty() {
+        text.push_str(&content);
+        callback.on_text_delta(content);
+    }
+}
+
+fn append_filtered_content(
+    content: &str,
+    inside_thought: &mut bool,
+    pending: &mut String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    pending.push_str(content);
+
+    loop {
+        let marker = if *inside_thought { "</think>" } else { "<think>" };
+        if let Some(marker_start) = pending.find(marker) {
+            if !*inside_thought && marker_start > 0 {
+                let visible: String = pending.drain(..marker_start).collect();
+                emit_visible_content(visible, text, callback);
+            }
+            pending.drain(..marker_start + marker.len());
+            *inside_thought = !*inside_thought;
+            continue;
+        }
+
+        // Retain only a possible partial marker at the end of this chunk.
+        let ready_len = pending.len().saturating_sub(marker.len().saturating_sub(1));
+        if ready_len > 0 {
+            if *inside_thought {
+                drop(pending.drain(..ready_len));
+            } else {
+                let visible: String = pending.drain(..ready_len).collect();
+                emit_visible_content(visible, text, callback);
+            }
+        }
+        break;
+    }
+}
+
+fn flush_filtered_content(
+    inside_thought: bool,
+    pending: &mut String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    if !inside_thought && !pending.is_empty() {
+        emit_visible_content(std::mem::take(pending), text, callback);
+    } else {
+        pending.clear();
+    }
+}
+
 fn dispatch_chunk(
     raw: &str,
     text: &mut String,
+    inside_thought: &mut bool,
+    pending_content: &mut String,
     callback: &dyn StreamCallback,
 ) -> Result<(), OpenMiniError> {
     let raw = raw.trim();
@@ -161,8 +222,13 @@ fn dispatch_chunk(
     if let Some(delta) = value.pointer("/choices/0/delta") {
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
-            text.push_str(content);
-            callback.on_text_delta(content.to_string());
+            append_filtered_content(
+                content,
+                inside_thought,
+                pending_content,
+                text,
+                callback,
+            );
         }
     }
 
@@ -315,6 +381,8 @@ pub async fn stream_chat_completions(
     }
 
     let mut text = String::new();
+    let mut inside_thought = false;
+    let mut pending_content = String::new();
     let mut reader = ByteSseLineReader::new();
     let mut stream = response.bytes_stream();
 
@@ -322,6 +390,12 @@ pub async fn stream_chat_completions(
         tokio::select! {
             cancel = cancel_rx.wait_for(|value| *value) => {
                 if cancel.is_ok() {
+                    flush_filtered_content(
+                        inside_thought,
+                        &mut pending_content,
+                        &mut text,
+                        callback,
+                    );
                     return Ok(StreamOutcome {
                         full_thought: String::new(),
                         full_text: text,
@@ -336,7 +410,13 @@ pub async fn stream_chat_completions(
                 Some(Ok(bytes)) => {
                     for line in reader.push_bytes(&bytes) {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut text, callback)?;
+                            dispatch_chunk(
+                                data,
+                                &mut text,
+                                &mut inside_thought,
+                                &mut pending_content,
+                                callback,
+                            )?;
                         }
                     }
                 }
@@ -348,7 +428,13 @@ pub async fn stream_chat_completions(
                 None => {
                     if let Some(line) = reader.flush_remaining() {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut text, callback)?;
+                            dispatch_chunk(
+                                data,
+                                &mut text,
+                                &mut inside_thought,
+                                &mut pending_content,
+                                callback,
+                            )?;
                         }
                     }
                     break;
@@ -356,6 +442,13 @@ pub async fn stream_chat_completions(
             }
         }
     }
+
+    flush_filtered_content(
+        inside_thought,
+        &mut pending_content,
+        &mut text,
+        callback,
+    );
 
     Ok(StreamOutcome {
         full_thought: String::new(),
@@ -511,15 +604,59 @@ mod tests {
         let callback = RecordingCallback::default();
         let mut visible_text = String::new();
 
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
         dispatch_chunk(
             r#"{"choices":[{"delta":{"reasoning_content":"private reasoning","content":"visible answer"}}]}"#,
             &mut visible_text,
+            &mut inside_thought,
+            &mut pending_content,
             &callback,
         )
         .unwrap();
 
         assert_eq!(visible_text, "visible answer");
         assert_eq!(*callback.text.lock().unwrap(), "visible answer");
+    }
+
+    #[test]
+    fn think_tags_split_across_chunks_are_filtered_from_visible_content() {
+        let callback = RecordingCallback::default();
+        let mut visible_text = String::new();
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
+
+        append_filtered_content(
+            "Answer: <thi",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        append_filtered_content(
+            "nk>private thought</thi",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        append_filtered_content(
+            "nk> visible text",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+
+        assert_eq!(visible_text, "Answer:  visible text");
+        assert_eq!(*callback.text.lock().unwrap(), "Answer:  visible text");
+        assert!(!inside_thought);
     }
 
     #[test]
