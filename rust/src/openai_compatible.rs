@@ -603,6 +603,12 @@ mod tests {
             &callback,
         )
         .unwrap();
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
 
         assert_eq!(visible_text, "visible answer");
         assert_eq!(*callback.text.lock().unwrap(), "visible answer");
