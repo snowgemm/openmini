@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import org.json.JSONObject
 
 data class UsageStats(
     val promptTokens: Int = 0,
@@ -287,6 +288,195 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             "api.x.ai" -> "xai"
             else -> "custom"
         }
+    }
+
+    fun exportSettingsJson(): String {
+        val current = _uiState.value
+        val generation = current.generation
+        val appearance = current.appearance
+        val glass = current.glass
+
+        val generationJson = JSONObject()
+            .put("base_url", generation.baseUrl)
+            .put("model", generation.model)
+            .put("system_instruction", generation.systemInstruction)
+            .put("temperature", generation.temperature.toDouble())
+            .put("top_p", generation.topP.toDouble())
+            .put("top_k", generation.topK.toInt())
+            .put("max_output_tokens", generation.maxOutputTokens.toInt())
+            .put("thinking_mode", generation.thinkingMode.name)
+            .put("thinking_level", generation.thinkingLevel.name)
+            .put("thinking_budget", generation.thinkingBudget.toInt())
+            .put("enable_google_search", generation.enableGoogleSearch)
+
+        val appearanceJson = JSONObject()
+            .put("layout", appearance.layout.name)
+            .put("thinking_style", appearance.thinkingStyle.name)
+            .put("thinking_display_mode", appearance.thinkingDisplayMode.name)
+            .put("font_preset", appearance.fontPreset.name)
+            .put("font_size_sp", appearance.fontSizeSp.toDouble())
+            .put("line_height_multiplier", appearance.lineHeightMultiplier.toDouble())
+            .put("message_gap_dp", appearance.messageGapDp.toDouble())
+            .put("corner_radius_dp", appearance.cornerRadiusDp.toDouble())
+            .put("reduce_motion", appearance.reduceMotion)
+
+        val glassJson = JSONObject()
+            .put("mode", glass.mode.name)
+            .put("blur_radius_dp", glass.blurRadiusDp.toDouble())
+            .put("refraction", glass.refraction.toDouble())
+            .put("chromatic_aberration", glass.chromaticAberration.toDouble())
+            .put("tint_alpha", glass.tintAlpha.toDouble())
+            .put("rim_glow", glass.rimGlow.toDouble())
+            .put("accent_hex", glass.accentHex.toString())
+            .put("surface_style", glass.surfaceStyle.name)
+
+        // API keys and conversations are deliberately excluded from backups.
+        return JSONObject()
+            .put("schema_version", 1)
+            .put("generation", generationJson)
+            .put("appearance", appearanceJson)
+            .put("glass", glassJson)
+            .toString(2)
+    }
+
+    fun importSettingsJson(rawJson: String): String? {
+        return runCatching {
+            require(rawJson.length <= 256 * 1024) { "File cấu hình quá lớn." }
+            val root = JSONObject(rawJson)
+            require(root.optInt("schema_version", -1) == 1) {
+                "Phiên bản file cấu hình không được hỗ trợ."
+            }
+
+            val current = _uiState.value
+            val generationJson = root.optJSONObject("generation") ?: JSONObject()
+            val appearanceJson = root.optJSONObject("appearance") ?: JSONObject()
+            val glassJson = root.optJSONObject("glass") ?: JSONObject()
+
+            val importedBaseUrl = generationJson
+                .optString("base_url", current.generation.baseUrl)
+                .trim()
+            val parsedBaseUrl = Uri.parse(importedBaseUrl)
+            require(parsedBaseUrl.scheme.equals("https", ignoreCase = true) &&
+                !parsedBaseUrl.host.isNullOrBlank()) {
+                "API Base URL phải là HTTPS hợp lệ."
+            }
+
+            val provider = providerIdFor(importedBaseUrl)
+            val apiKey = if (provider == providerIdFor(current.generation.baseUrl)) {
+                current.generation.apiKey
+            } else {
+                keyStore.loadApiKey(provider)
+            }
+            val importedModel = generationJson
+                .optString("model", current.generation.model)
+                .trim()
+            require(importedModel.isNotEmpty() && importedModel.length <= 200) {
+                "Model ID không hợp lệ."
+            }
+
+            val importedGeneration = current.generation.copy(
+                apiKey = apiKey,
+                baseUrl = importedBaseUrl,
+                model = importedModel,
+                systemInstruction = generationJson
+                    .optString("system_instruction", current.generation.systemInstruction)
+                    .take(16_000),
+                temperature = generationJson
+                    .optDouble("temperature", current.generation.temperature.toDouble())
+                    .toFloat().coerceIn(0f, 2f),
+                topP = generationJson
+                    .optDouble("top_p", current.generation.topP.toDouble())
+                    .toFloat().coerceIn(0f, 1f),
+                topK = generationJson
+                    .optInt("top_k", current.generation.topK.toInt())
+                    .coerceIn(0, 128).toUInt(),
+                maxOutputTokens = generationJson
+                    .optInt("max_output_tokens", current.generation.maxOutputTokens.toInt())
+                    .coerceIn(128, 32_768).toUInt(),
+                thinkingMode = runCatching {
+                    ThinkingMode.valueOf(generationJson.optString(
+                        "thinking_mode", current.generation.thinkingMode.name
+                    ))
+                }.getOrDefault(current.generation.thinkingMode),
+                thinkingLevel = runCatching {
+                    ThinkingLevel.valueOf(generationJson.optString(
+                        "thinking_level", current.generation.thinkingLevel.name
+                    ))
+                }.getOrDefault(current.generation.thinkingLevel),
+                thinkingBudget = generationJson
+                    .optInt("thinking_budget", current.generation.thinkingBudget.toInt())
+                    .coerceIn(0, 32_768).toUInt(),
+                includeThoughts = false,
+                enableGoogleSearch = provider == "gemini" &&
+                    generationJson.optBoolean("enable_google_search", current.generation.enableGoogleSearch)
+            )
+
+            val importedAppearance = current.appearance.copy(
+                layout = runCatching {
+                    ChatLayoutMode.valueOf(appearanceJson.optString("layout", current.appearance.layout.name))
+                }.getOrDefault(current.appearance.layout),
+                thinkingStyle = runCatching {
+                    ThinkingCardStyle.valueOf(appearanceJson.optString(
+                        "thinking_style", current.appearance.thinkingStyle.name
+                    ))
+                }.getOrDefault(current.appearance.thinkingStyle),
+                thinkingDisplayMode = runCatching {
+                    ThinkingDisplayMode.valueOf(appearanceJson.optString(
+                        "thinking_display_mode", current.appearance.thinkingDisplayMode.name
+                    ))
+                }.getOrDefault(current.appearance.thinkingDisplayMode),
+                fontPreset = runCatching {
+                    ChatFontPreset.valueOf(appearanceJson.optString(
+                        "font_preset", current.appearance.fontPreset.name
+                    ))
+                }.getOrDefault(current.appearance.fontPreset),
+                fontSizeSp = appearanceJson
+                    .optDouble("font_size_sp", current.appearance.fontSizeSp.toDouble())
+                    .toFloat().coerceIn(12f, 22f),
+                lineHeightMultiplier = appearanceJson
+                    .optDouble("line_height_multiplier", current.appearance.lineHeightMultiplier.toDouble())
+                    .toFloat().coerceIn(1.3f, 2f),
+                messageGapDp = appearanceJson
+                    .optDouble("message_gap_dp", current.appearance.messageGapDp.toDouble())
+                    .toFloat().coerceIn(8f, 40f),
+                cornerRadiusDp = appearanceJson
+                    .optDouble("corner_radius_dp", current.appearance.cornerRadiusDp.toDouble())
+                    .toFloat().coerceIn(0f, 28f),
+                reduceMotion = appearanceJson.optBoolean("reduce_motion", current.appearance.reduceMotion)
+            )
+
+            val importedGlass = current.glass.copy(
+                mode = runCatching {
+                    LiquidGlassMode.valueOf(glassJson.optString("mode", current.glass.mode.name))
+                }.getOrDefault(current.glass.mode),
+                blurRadiusDp = glassJson
+                    .optDouble("blur_radius_dp", current.glass.blurRadiusDp.toDouble())
+                    .toFloat().coerceIn(0f, 30f),
+                refraction = glassJson
+                    .optDouble("refraction", current.glass.refraction.toDouble())
+                    .toFloat().coerceIn(0f, 1f),
+                chromaticAberration = glassJson
+                    .optDouble("chromatic_aberration", current.glass.chromaticAberration.toDouble())
+                    .toFloat().coerceIn(0f, 1f),
+                tintAlpha = glassJson
+                    .optDouble("tint_alpha", current.glass.tintAlpha.toDouble())
+                    .toFloat().coerceIn(0.08f, 0.65f),
+                rimGlow = glassJson
+                    .optDouble("rim_glow", current.glass.rimGlow.toDouble())
+                    .toFloat().coerceIn(0f, 1f),
+                accentHex = glassJson.optString("accent_hex", current.glass.accentHex.toString())
+                    .toLongOrNull()?.coerceIn(0xFF000000L, 0xFFFFFFFFL) ?: current.glass.accentHex,
+                surfaceStyle = runCatching {
+                    AppSurfaceStyle.valueOf(glassJson.optString(
+                        "surface_style", current.glass.surfaceStyle.name
+                    ))
+                }.getOrDefault(current.glass.surfaceStyle)
+            )
+
+            updateGeneration { importedGeneration }
+            updateAppearance { importedAppearance }
+            updateGlass { importedGlass }
+        }.exceptionOrNull()?.message ?: "Không thể đọc file cấu hình."
     }
 
     fun updateGeneration(transform: (GenerationSettings) -> GenerationSettings) {
