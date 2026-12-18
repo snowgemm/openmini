@@ -1,5 +1,8 @@
 package com.snowgemm.openmini.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -49,6 +53,10 @@ import com.snowgemm.openmini.core.ThinkingMode
 import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.LiquidGlassMode
 import com.snowgemm.openmini.ui.glass.liquidGlassSurface
+import com.snowgemm.openmini.ui.state.ChatFontPreset
+import com.snowgemm.openmini.ui.state.ChatLayoutMode
+import com.snowgemm.openmini.ui.state.ThinkingCardStyle
+import com.snowgemm.openmini.ui.state.ThinkingDisplayMode
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 import kotlin.math.roundToInt
@@ -70,8 +78,41 @@ fun SettingsScreen(
 ) {
     val generation = state.generation
     val glass = state.glass
+    val appearance = state.appearance
+    val isGeminiProvider = generation.baseUrl.contains("generativelanguage.googleapis.com")
+    val isOpenRouterProvider = generation.baseUrl.contains("openrouter.ai")
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var jsonPreview by remember { mutableStateOf<String?>(null) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            backupMessage = runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(viewModel.exportSettingsJson())
+                } ?: error("Không thể mở file để ghi.")
+                "Đã xuất cấu hình. API key và lịch sử chat không nằm trong file sao lưu."
+            }.getOrElse { "Xuất cấu hình thất bại: ${it.message}" }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            backupMessage = runCatching {
+                val json = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.use { it.readText() }
+                    ?: error("Không thể đọc file.")
+                viewModel.importSettingsJson(json)
+                    ?: "Đã khôi phục cài đặt. API key được giữ từ kho lưu trữ bảo mật của thiết bị."
+            }.getOrElse { "Khôi phục thất bại: ${it.message}" }
+        }
+    }
+    var accentInput by rememberSaveable(glass.accentHex) {
+        mutableStateOf("#%06X".format(glass.accentHex and 0xFFFFFF))
+    }
 
     Column(
         modifier = Modifier
@@ -103,7 +144,7 @@ fun SettingsScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Suy luận", "Sinh nội dung", "Giao diện").forEachIndexed { index, label ->
+            listOf("Thinking", "Sinh nội dung", "Giao diện", "Kiểu chữ", "Sao lưu").forEachIndexed { index, label ->
                 FilterChip(
                     selected = selectedSection == index,
                     onClick = { selectedSection = index },
@@ -121,9 +162,13 @@ fun SettingsScreen(
         ) {
             when (selectedSection) {
                 0 -> SettingsCard(title = "Thinking & công cụ") {
-                    if (generation.baseUrl.contains("generativelanguage.googleapis.com")) {
+                    if (isGeminiProvider || isOpenRouterProvider) {
                         Text(
-                            text = "Chế độ suy luận được gửi theo khả năng của model Gemini đang chọn.",
+                            text = if (isOpenRouterProvider) {
+                                "OpenRouter nhận mức reasoning hoặc budget. Tự động sẽ để model/provider tự quyết định."
+                            } else {
+                                "Chế độ suy luận được gửi theo khả năng của model Gemini đang chọn."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -134,8 +179,9 @@ fun SettingsScreen(
                         ) {
                             ThinkingMode.entries
                                 .filterNot { mode ->
-                                    !generation.model.startsWith("gemini-2.5") &&
-                                        (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)
+                                    (isGeminiProvider && !generation.model.startsWith("gemini-2.5") &&
+                                        (mode == ThinkingMode.BUDGET || mode == ThinkingMode.OFF)) ||
+                                        (isOpenRouterProvider && mode == ThinkingMode.OFF)
                                 }
                                 .forEach { mode ->
                                     val label = when (mode) {
@@ -194,19 +240,19 @@ fun SettingsScreen(
                         }
 
                         Spacer(Modifier.height(8.dp))
-                        ToggleRow(
-                            label = "Hiển thị phần suy luận",
-                            checked = generation.includeThoughts,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateGeneration { it.copy(includeThoughts = enabled) }
-                            }
-                        )
-                        ToggleRow(
-                            label = "Google Search Grounding",
-                            checked = generation.enableGoogleSearch,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateGeneration { it.copy(enableGoogleSearch = enabled) }
-                            }
+                        if (isGeminiProvider) {
+                            ToggleRow(
+                                label = "Google Search Grounding",
+                                checked = generation.enableGoogleSearch,
+                                onCheckedChange = { enabled ->
+                                    viewModel.updateGeneration { it.copy(enableGoogleSearch = enabled) }
+                                }
+                            )
+                        }
+                        Text(
+                            text = "OpenMini chỉ hiển thị trạng thái Thinking, không hiển thị nội dung suy luận nội bộ của model.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedButton(
                             onClick = { jsonPreview = viewModel.buildPayloadPreview() },
@@ -216,10 +262,38 @@ fun SettingsScreen(
                         }
                     } else {
                         Text(
-                            text = "Thinking controls và Google Search Grounding hiện chỉ được gửi qua Gemini API. Provider đang chọn dùng thiết lập mặc định của model.",
+                            text = "Provider hiện tại chưa có adapter reasoning chuyên biệt. Tham số không được hỗ trợ sẽ không bị gửi kèm request.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text("Kiểu hiển thị Thinking", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThinkingCardStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = appearance.thinkingStyle == style,
+                                onClick = { viewModel.updateAppearance { it.copy(thinkingStyle = style) } },
+                                label = { Text(style.label) }
+                            )
+                        }
+                    }
+                    Text("Trạng thái mặc định", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThinkingDisplayMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = appearance.thinkingDisplayMode == mode,
+                                onClick = { viewModel.updateAppearance { it.copy(thinkingDisplayMode = mode) } },
+                                label = { Text(mode.label) }
+                            )
+                        }
                     }
                 }
 
@@ -258,6 +332,27 @@ fun SettingsScreen(
                         valueRange = 0.05f..1f
                     )
                     Text(
+                        text = "Thông thường nên tinh chỉnh Temperature hoặc Top-P, không cần tăng cả hai cùng lúc.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isGeminiProvider || isOpenRouterProvider) {
+                        Text(
+                            text = "Top-K · " + if (generation.topK == 0u) "Tắt" else generation.topK.toString(),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = generation.topK.toFloat(),
+                            onValueChange = { value ->
+                                viewModel.updateGeneration {
+                                    it.copy(topK = value.roundToInt().coerceIn(0, 128).toUInt())
+                                }
+                            },
+                            valueRange = 0f..128f,
+                            steps = 15
+                        )
+                    }
+                    Text(
                         text = "Max output tokens · ${generation.maxOutputTokens}",
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -275,7 +370,7 @@ fun SettingsScreen(
                     )
                 }
 
-                else -> SettingsCard(title = "Giao diện & hiệu ứng kính") {
+                2 -> SettingsCard(title = "Giao diện & hiệu ứng kính") {
                     if (!glass.agslSupported) {
                         Text(
                             text = "Thiết bị này dùng lớp kính mờ dự phòng vì AGSL yêu cầu Android 13 trở lên.",
@@ -329,7 +424,17 @@ fun SettingsScreen(
                         AppSurfaceStyle.entries.forEach { style ->
                             FilterChip(
                                 selected = glass.surfaceStyle == style,
-                                onClick = { viewModel.updateGlass { it.copy(surfaceStyle = style) } },
+                                onClick = {
+                                    val presetAccent = when (style) {
+                                        AppSurfaceStyle.CATPPUCCIN -> 0xFFCBA6F7L
+                                        AppSurfaceStyle.NORD -> 0xFF88C0D0L
+                                        AppSurfaceStyle.CYBER -> 0xFF00F5D4L
+                                        AppSurfaceStyle.PAPER -> 0xFFB45309L
+                                        AppSurfaceStyle.LIGHT -> 0xFF4F46E5L
+                                        AppSurfaceStyle.AMOLED, AppSurfaceStyle.MIDNIGHT -> 0xFF7C5CFFL
+                                    }
+                                    viewModel.updateGlass { it.copy(surfaceStyle = style, accentHex = presetAccent) }
+                                },
                                 label = { Text(style.label) }
                             )
                         }
@@ -364,6 +469,72 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    OutlinedTextField(
+                        value = accentInput,
+                        onValueChange = { accentInput = it },
+                        label = { Text("Màu nhấn tùy chỉnh · #RRGGBB") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = {
+                            val hex = accentInput.trim().removePrefix("#")
+                            if (hex.matches(Regex("[0-9A-Fa-f]{6}"))) {
+                                hex.toLongOrNull(16)?.let { value ->
+                                    viewModel.updateGlass { it.copy(accentHex = 0xFF000000L or value) }
+                                }
+                            }
+                        }
+                    ) { Text("Áp dụng màu") }
+
+                    Text("Bố cục chat", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ChatLayoutMode.entries.forEach { layout ->
+                            FilterChip(
+                                selected = appearance.layout == layout,
+                                onClick = { viewModel.updateAppearance { it.copy(layout = layout) } },
+                                label = { Text(layout.label) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Bo góc tin nhắn · " + appearance.cornerRadiusDp.roundToInt() + " dp",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = appearance.cornerRadiusDp,
+                        onValueChange = { value -> viewModel.updateAppearance { it.copy(cornerRadiusDp = value) } },
+                        valueRange = 0f..28f
+                    )
+                    Text(
+                        text = "Khoảng cách tin nhắn · " + appearance.messageGapDp.roundToInt() + " dp",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = appearance.messageGapDp,
+                        onValueChange = { value -> viewModel.updateAppearance { it.copy(messageGapDp = value) } },
+                        valueRange = 8f..40f
+                    )
+                    Text(
+                        text = "Độ mờ kính · " + glass.blurRadiusDp.roundToInt() + " dp",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = glass.blurRadiusDp,
+                        onValueChange = { value -> viewModel.updateGlass { it.copy(blurRadiusDp = value) } },
+                        valueRange = 0f..30f
+                    )
+                    ToggleRow(
+                        label = "Giảm chuyển động",
+                        checked = appearance.reduceMotion,
+                        onCheckedChange = { enabled ->
+                            viewModel.updateAppearance { it.copy(reduceMotion = enabled) }
+                        }
+                    )
 
                     Text(
                         text = "Độ mạnh highlight · ${(glass.refraction * 100).roundToInt()}%",
@@ -416,8 +587,81 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                3 -> SettingsCard(title = "Kiểu chữ") {
+                    Text("Font nội dung", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ChatFontPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = appearance.fontPreset == preset,
+                                onClick = { viewModel.updateAppearance { it.copy(fontPreset = preset) } },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Cỡ chữ · " + "%.1f".format(appearance.fontSizeSp) + " sp",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = appearance.fontSizeSp,
+                        onValueChange = { value -> viewModel.updateAppearance { it.copy(fontSizeSp = value) } },
+                        valueRange = 12f..22f
+                    )
+                    Text(
+                        text = "Chiều cao dòng · " + "%.2f".format(appearance.lineHeightMultiplier),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = appearance.lineHeightMultiplier,
+                        onValueChange = { value -> viewModel.updateAppearance { it.copy(lineHeightMultiplier = value) } },
+                        valueRange = 1.3f..2f
+                    )
+                    Text(
+                        text = "Font code tiếp tục dùng monospace để giữ định dạng mã nguồn.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                else -> SettingsCard(title = "Sao lưu & khôi phục") {
+                    Text(
+                        text = "Xuất hoặc nhập theme, bố cục chat, Thinking và tham số sinh. API key và nội dung hội thoại không được đưa vào file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { exportBackupLauncher.launch("openmini-config.json") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Xuất cấu hình JSON") }
+                    OutlinedButton(
+                        onClick = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Nhập cấu hình JSON") }
+                    Text(
+                        text = "Khi chuyển provider, OpenMini giữ API key đã lưu an toàn trên thiết bị thay vì nhập key từ file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+    }
+
+    backupMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { backupMessage = null },
+            title = { Text("Sao lưu cấu hình") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { backupMessage = null }) { Text("Đóng") }
+            }
+        )
     }
 
     jsonPreview?.let { json ->

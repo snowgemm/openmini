@@ -64,20 +64,140 @@ pub fn build_request_body(
         }));
     }
 
-    Ok(json!({
+    if !config.temperature.is_finite() || !(0.0..=2.0).contains(&config.temperature) {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Temperature phải nằm trong khoảng 0 đến 2.".to_string(),
+        });
+    }
+    if !config.top_p.is_finite() || !(0.0..=1.0).contains(&config.top_p) {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Top-P phải nằm trong khoảng 0 đến 1.".to_string(),
+        });
+    }
+    if config.max_output_tokens == 0 {
+        return Err(OpenMiniError::InvalidConfig {
+            details: "Max output tokens phải lớn hơn 0.".to_string(),
+        });
+    }
+
+    let is_openrouter = reqwest::Url::parse(&config.base_url)
+        .ok()
+        .and_then(|url| {
+            url.host_str()
+                .map(|host| host == "openrouter.ai" || host.ends_with(".openrouter.ai"))
+        })
+        .unwrap_or(false);
+
+    let mut body = json!({
         "model": model,
         "messages": messages,
         "temperature": config.temperature,
         "top_p": config.top_p,
-        "max_tokens": config.max_output_tokens,
         "stream": true
-    }))
+    });
+
+    if let Some(object) = body.as_object_mut() {
+        if is_openrouter {
+            // OpenRouter recommends max_completion_tokens over deprecated max_tokens.
+            object.insert(
+                "max_completion_tokens".to_string(),
+                json!(config.max_output_tokens),
+            );
+            // top_k is opt-in: many routed providers do not support it.
+            if config.top_k > 0 {
+                object.insert("top_k".to_string(), json!(config.top_k));
+            }
+
+            // Never request raw reasoning text. Only map the control level/budget.
+            let reasoning = match config.thinking_mode {
+                crate::ThinkingMode::Level => Some(json!({
+                    "effort": config.thinking_level.as_api_str()
+                })),
+                crate::ThinkingMode::Budget if config.thinking_budget > 0 => Some(json!({
+                    "max_tokens": config.thinking_budget
+                })),
+                crate::ThinkingMode::Budget => {
+                    return Err(OpenMiniError::InvalidConfig {
+                        details: "Thinking budget phải lớn hơn 0.".to_string(),
+                    });
+                }
+                crate::ThinkingMode::Dynamic | crate::ThinkingMode::Off => None,
+            };
+            if let Some(reasoning) = reasoning {
+                object.insert("reasoning".to_string(), reasoning);
+            }
+        } else {
+            object.insert("max_tokens".to_string(), json!(config.max_output_tokens));
+        }
+    }
+
+    Ok(body)
+}
+
+fn emit_visible_content(content: String, text: &mut String, callback: &dyn StreamCallback) {
+    if !content.is_empty() {
+        text.push_str(&content);
+        callback.on_text_delta(content);
+    }
+}
+
+fn append_filtered_content(
+    content: &str,
+    inside_thought: &mut bool,
+    pending: &mut String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    pending.push_str(content);
+
+    loop {
+        let marker = if *inside_thought {
+            "</think>"
+        } else {
+            "<think>"
+        };
+        if let Some(marker_start) = pending.find(marker) {
+            if !*inside_thought && marker_start > 0 {
+                let visible: String = pending.drain(..marker_start).collect();
+                emit_visible_content(visible, text, callback);
+            }
+            pending.drain(..marker_start + marker.len());
+            *inside_thought = !*inside_thought;
+            continue;
+        }
+
+        // Retain only a possible partial marker at the end of this chunk.
+        let ready_len = pending.len().saturating_sub(marker.len().saturating_sub(1));
+        if ready_len > 0 {
+            if *inside_thought {
+                drop(pending.drain(..ready_len));
+            } else {
+                let visible: String = pending.drain(..ready_len).collect();
+                emit_visible_content(visible, text, callback);
+            }
+        }
+        break;
+    }
+}
+
+fn flush_filtered_content(
+    inside_thought: bool,
+    pending: &mut String,
+    text: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    if !inside_thought && !pending.is_empty() {
+        emit_visible_content(std::mem::take(pending), text, callback);
+    } else {
+        pending.clear();
+    }
 }
 
 fn dispatch_chunk(
     raw: &str,
-    thought: &mut String,
     text: &mut String,
+    inside_thought: &mut bool,
+    pending_content: &mut String,
     callback: &dyn StreamCallback,
 ) -> Result<(), OpenMiniError> {
     let raw = raw.trim();
@@ -100,20 +220,9 @@ fn dispatch_chunk(
     }
 
     if let Some(delta) = value.pointer("/choices/0/delta") {
-        let reasoning = delta
-            .get("reasoning")
-            .or_else(|| delta.get("reasoning_content"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if !reasoning.is_empty() {
-            thought.push_str(reasoning);
-            callback.on_thought_delta(reasoning.to_string());
-        }
-
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
-            text.push_str(content);
-            callback.on_text_delta(content.to_string());
+            append_filtered_content(content, inside_thought, pending_content, text, callback);
         }
     }
 
@@ -265,8 +374,9 @@ pub async fn stream_chat_completions(
         });
     }
 
-    let mut thought = String::new();
     let mut text = String::new();
+    let mut inside_thought = false;
+    let mut pending_content = String::new();
     let mut reader = ByteSseLineReader::new();
     let mut stream = response.bytes_stream();
 
@@ -274,8 +384,14 @@ pub async fn stream_chat_completions(
         tokio::select! {
             cancel = cancel_rx.wait_for(|value| *value) => {
                 if cancel.is_ok() {
+                    flush_filtered_content(
+                        inside_thought,
+                        &mut pending_content,
+                        &mut text,
+                        callback,
+                    );
                     return Ok(StreamOutcome {
-                        full_thought: thought,
+                        full_thought: String::new(),
                         full_text: text,
                         cancelled: true,
                     });
@@ -288,7 +404,13 @@ pub async fn stream_chat_completions(
                 Some(Ok(bytes)) => {
                     for line in reader.push_bytes(&bytes) {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                            dispatch_chunk(
+                                data,
+                                &mut text,
+                                &mut inside_thought,
+                                &mut pending_content,
+                                callback,
+                            )?;
                         }
                     }
                 }
@@ -300,7 +422,13 @@ pub async fn stream_chat_completions(
                 None => {
                     if let Some(line) = reader.flush_remaining() {
                         if let Some(data) = line.strip_prefix("data:") {
-                            dispatch_chunk(data, &mut thought, &mut text, callback)?;
+                            dispatch_chunk(
+                                data,
+                                &mut text,
+                                &mut inside_thought,
+                                &mut pending_content,
+                                callback,
+                            )?;
                         }
                     }
                     break;
@@ -309,8 +437,10 @@ pub async fn stream_chat_completions(
         }
     }
 
+    flush_filtered_content(inside_thought, &mut pending_content, &mut text, callback);
+
     Ok(StreamOutcome {
-        full_thought: thought,
+        full_thought: String::new(),
         full_text: text,
         cancelled: false,
     })
@@ -435,5 +565,133 @@ mod tests {
         assert!(normalize_base_url("http://api.example.com/v1").is_err());
         assert!(normalize_base_url("https://user:pass@api.example.com/v1").is_err());
         assert!(normalize_base_url("https://api.example.com/v1?key=secret").is_err());
+    }
+
+    #[derive(Default)]
+    struct RecordingCallback {
+        text: std::sync::Mutex<String>,
+    }
+
+    impl StreamCallback for RecordingCallback {
+        fn on_thought_delta(&self, _text: String) {
+            panic!("raw reasoning must never be forwarded to the UI");
+        }
+
+        fn on_text_delta(&self, text: String) {
+            self.text.lock().unwrap().push_str(&text);
+        }
+
+        fn on_usage(&self, _prompt_tokens: u32, _thought_tokens: u32, _output_tokens: u32) {}
+
+        fn on_complete(&self, _full_thought: String, _full_text: String) {}
+
+        fn on_error(&self, _error_message: String) {}
+    }
+
+    #[test]
+    fn reasoning_deltas_are_ignored_while_visible_content_is_forwarded() {
+        let callback = RecordingCallback::default();
+        let mut visible_text = String::new();
+
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
+        dispatch_chunk(
+            r#"{"choices":[{"delta":{"reasoning_content":"private reasoning","content":"visible answer"}}]}"#,
+            &mut visible_text,
+            &mut inside_thought,
+            &mut pending_content,
+            &callback,
+        )
+        .unwrap();
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+
+        assert_eq!(visible_text, "visible answer");
+        assert_eq!(*callback.text.lock().unwrap(), "visible answer");
+    }
+
+    #[test]
+    fn think_tags_split_across_chunks_are_filtered_from_visible_content() {
+        let callback = RecordingCallback::default();
+        let mut visible_text = String::new();
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
+
+        append_filtered_content(
+            "Answer: <thi",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        append_filtered_content(
+            "nk>private thought</thi",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        append_filtered_content(
+            "nk> visible text",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+
+        assert_eq!(visible_text, "Answer:  visible text");
+        assert_eq!(*callback.text.lock().unwrap(), "Answer:  visible text");
+        assert!(!inside_thought);
+    }
+
+    #[test]
+    fn openrouter_payload_uses_completion_tokens_top_k_and_reasoning_effort() {
+        let mut cfg = config();
+        cfg.thinking_mode = ThinkingMode::Level;
+        cfg.thinking_level = ThinkingLevel::High;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert_eq!(body["max_completion_tokens"], 2048);
+        assert!(body.get("max_tokens").is_none());
+        assert_eq!(body["top_k"], 40);
+        assert_eq!(body["reasoning"]["effort"], "high");
+        assert!(body.get("include_reasoning").is_none());
+    }
+
+    #[test]
+    fn openrouter_budget_is_forwarded_as_reasoning_max_tokens() {
+        let mut cfg = config();
+        cfg.thinking_mode = ThinkingMode::Budget;
+        cfg.thinking_budget = 4096;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert_eq!(body["reasoning"]["max_tokens"], 4096);
+        assert!(body["reasoning"].get("effort").is_none());
+    }
+
+    #[test]
+    fn non_openrouter_payload_omits_openrouter_specific_options() {
+        let mut cfg = config();
+        cfg.base_url = "https://api.deepseek.com".into();
+        cfg.thinking_mode = ThinkingMode::Level;
+        cfg.top_k = 40;
+
+        let body = build_request_body(&[], &cfg).unwrap();
+
+        assert!(body.get("top_k").is_none());
+        assert!(body.get("reasoning").is_none());
+        assert_eq!(body["max_tokens"], 2048);
     }
 }

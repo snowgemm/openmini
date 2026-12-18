@@ -188,9 +188,8 @@ pub fn parse_sse_json_payload(raw_json: &str) -> Option<ParsedChunk> {
                 .get("thought")
                 .and_then(|b| b.as_bool())
                 .unwrap_or(false);
-            if is_thought {
-                chunk.thought_delta.push_str(text);
-            } else {
+            // Thought parts are intentionally discarded; usage metadata remains available.
+            if !is_thought {
                 chunk.text_delta.push_str(text);
             }
         }
@@ -291,21 +290,12 @@ impl SseEventBuffer {
     }
 }
 
-fn dispatch_sse_event(
-    data: &str,
-    full_thought: &mut String,
-    full_text: &mut String,
-    callback: &dyn StreamCallback,
-) {
+fn dispatch_sse_event(data: &str, full_text: &mut String, callback: &dyn StreamCallback) {
     let data_trimmed = data.trim();
     if data_trimmed.is_empty() || data_trimmed == "[DONE]" {
         return;
     }
     if let Some(parsed) = parse_sse_json_payload(data_trimmed) {
-        if !parsed.thought_delta.is_empty() {
-            full_thought.push_str(&parsed.thought_delta);
-            callback.on_thought_delta(parsed.thought_delta);
-        }
         if !parsed.text_delta.is_empty() {
             full_text.push_str(&parsed.text_delta);
             callback.on_text_delta(parsed.text_delta);
@@ -443,7 +433,6 @@ pub async fn stream_generate_content(
         });
     }
 
-    let mut full_thought = String::new();
     let mut full_text = String::new();
     let mut reader = ByteSseLineReader::new();
     let mut event_buffer = SseEventBuffer::default();
@@ -454,7 +443,7 @@ pub async fn stream_generate_content(
             cancel_result = cancel_rx.wait_for(|cancelled| *cancelled) => {
                 if cancel_result.is_ok() {
                     return Ok(StreamOutcome {
-                        full_thought,
+                        full_thought: String::new(),
                         full_text,
                         cancelled: true,
                     });
@@ -468,7 +457,7 @@ pub async fn stream_generate_content(
                     Some(Ok(bytes)) => {
                         for line in reader.push_bytes(&bytes) {
                             if let Some(data) = event_buffer.push_line(&line) {
-                                dispatch_sse_event(&data, &mut full_thought, &mut full_text, callback);
+                                dispatch_sse_event(&data, &mut full_text, callback);
                             }
                         }
                     }
@@ -480,11 +469,11 @@ pub async fn stream_generate_content(
                     None => {
                         if let Some(last_line) = reader.flush_remaining() {
                             if let Some(data) = event_buffer.push_line(&last_line) {
-                                dispatch_sse_event(&data, &mut full_thought, &mut full_text, callback);
+                                dispatch_sse_event(&data, &mut full_text, callback);
                             }
                         }
                         if let Some(data) = event_buffer.take() {
-                            dispatch_sse_event(&data, &mut full_thought, &mut full_text, callback);
+                            dispatch_sse_event(&data, &mut full_text, callback);
                         }
                         break;
                     }
@@ -494,7 +483,7 @@ pub async fn stream_generate_content(
     }
 
     Ok(StreamOutcome {
-        full_thought,
+        full_thought: String::new(),
         full_text,
         cancelled: false,
     })
@@ -629,10 +618,10 @@ mod tests {
     }
 
     #[test]
-    fn sse_parser_separates_thought_and_text() {
-        let raw = r#"{"candidates":[{"content":{"parts":[{"text":"Step 1","thought":true},{"text":"Hello!"}]}}],"usageMetadata":{"promptTokenCount":12,"thoughtsTokenCount":34,"candidatesTokenCount":56}}"#;
+    fn sse_parser_discards_thought_and_keeps_visible_text_and_usage() {
+        let raw = r#"{"candidates":[{"content":{"parts":[{"text":"private thought","thought":true},{"text":"Hello!"}]}}],"usageMetadata":{"promptTokenCount":12,"thoughtsTokenCount":34,"candidatesTokenCount":56}}"#;
         let parsed = parse_sse_json_payload(raw).unwrap();
-        assert_eq!(parsed.thought_delta, "Step 1");
+        assert!(parsed.thought_delta.is_empty());
         assert_eq!(parsed.text_delta, "Hello!");
         assert_eq!(parsed.usage, Some((12, 34, 56)));
     }

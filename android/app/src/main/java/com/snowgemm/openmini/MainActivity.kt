@@ -5,12 +5,19 @@ import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,7 +66,7 @@ class MainActivity : ComponentActivity() {
 private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val view = LocalView.current
-    val isLightSurface = state.glass.surfaceStyle == AppSurfaceStyle.LIGHT
+    val isLightSurface = state.glass.surfaceStyle.isLight
 
     SideEffect {
         WindowCompat.getInsetsController(window, view).apply {
@@ -83,7 +90,7 @@ private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
         BottomTabItem("settings", "Cài đặt", Icons.Rounded.Tune)
     )
 
-    OpenMiniTheme(glassConfig = state.glass) {
+    OpenMiniTheme(glassConfig = state.glass, appearance = state.appearance) {
         // Establish a readable default foreground for plain Text in every screen.
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -91,16 +98,36 @@ private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
             contentColor = MaterialTheme.colorScheme.onBackground
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                when (selectedTab) {
-                    0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-                    1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
-                    2 -> PresetsScreen(
-                        state = state,
-                        viewModel = vm,
-                        onApplied = { selectedTab = 0 },
-                        bottomBarInset = bottomInset
-                    )
-                    else -> SettingsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        if (state.appearance.reduceMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val direction = if (targetState >= initialState) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = tween(190),
+                                initialOffsetX = { width -> direction * width / 7 }
+                            ) + fadeIn(animationSpec = tween(190))) togetherWith
+                                (slideOutHorizontally(
+                                    animationSpec = tween(150),
+                                    targetOffsetX = { width -> -direction * width / 7 }
+                                ) + fadeOut(animationSpec = tween(150)))
+                        }
+                    },
+                    label = "OpenMiniScreenTransition"
+                ) { tab ->
+                    when (tab) {
+                        0 -> ChatScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                        1 -> ModelsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                        2 -> PresetsScreen(
+                            state = state,
+                            viewModel = vm,
+                            onApplied = { selectedTab = 0 },
+                            bottomBarInset = bottomInset
+                        )
+                        else -> SettingsScreen(state = state, viewModel = vm, bottomBarInset = bottomInset)
+                    }
                 }
 
                 AnimatedVisibility(
