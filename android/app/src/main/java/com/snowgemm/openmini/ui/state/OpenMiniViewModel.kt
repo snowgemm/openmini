@@ -476,7 +476,10 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             updateGeneration { importedGeneration }
             updateAppearance { importedAppearance }
             updateGlass { importedGlass }
-        }.exceptionOrNull()?.message ?: "Không thể đọc file cấu hình."
+        }.fold(
+            onSuccess = { null },
+            onFailure = { it.message ?: "Không thể đọc file cấu hình." }
+        )
     }
 
     fun updateGeneration(transform: (GenerationSettings) -> GenerationSettings) {
