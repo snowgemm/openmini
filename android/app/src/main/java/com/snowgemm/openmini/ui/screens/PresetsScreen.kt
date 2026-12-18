@@ -279,8 +279,8 @@ private fun PresetItem(
             .fillMaxWidth()
             .liquidGlassSurface(
                 config = glass.copy(
-                    tintAlpha = (glass.tintAlpha * 0.58f).coerceIn(0.12f, 0.46f),
-                    rimGlow = (glass.rimGlow * 0.68f).coerceAtMost(1f)
+                    tintAlpha = glass.tintAlpha * 0.58f,
+                    rimGlow = glass.rimGlow * 0.68f
                 ),
                 shape = RoundedCornerShape(18.dp),
                 focusX = 0.12f,
