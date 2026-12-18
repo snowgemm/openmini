@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
 private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val view = LocalView.current
-    val isLightSurface = state.glass.surfaceStyle == AppSurfaceStyle.LIGHT
+    val isLightSurface = state.glass.surfaceStyle.isLight
 
     SideEffect {
         WindowCompat.getInsetsController(window, view).apply {
@@ -83,7 +83,7 @@ private fun OpenMiniApp(window: Window, vm: OpenMiniViewModel = viewModel()) {
         BottomTabItem("settings", "Cài đặt", Icons.Rounded.Tune)
     )
 
-    OpenMiniTheme(glassConfig = state.glass) {
+    OpenMiniTheme(glassConfig = state.glass, appearance = state.appearance) {
         // Establish a readable default foreground for plain Text in every screen.
         Surface(
             modifier = Modifier.fillMaxSize(),

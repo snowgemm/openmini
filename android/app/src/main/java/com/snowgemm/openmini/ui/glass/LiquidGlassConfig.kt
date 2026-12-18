@@ -3,15 +3,22 @@ package com.snowgemm.openmini.ui.glass
 import android.os.Build
 
 enum class LiquidGlassMode(val label: String) {
-    AGSL_LIQUID("Liquid Glass (AGSL)"),
-    FROSTED_FALLBACK("Kính mờ nhẹ"),
+    AGSL_LIQUID("AGSL Optical"),
+    FROSTED_FALLBACK("Kính mờ"),
     OFF("Tắt kính")
 }
 
 enum class AppSurfaceStyle(val label: String) {
-    MIDNIGHT("Midnight"),
-    AMOLED("AMOLED Đen"),
-    LIGHT("Sáng")
+    MIDNIGHT("Obsidian"),
+    AMOLED("AMOLED"),
+    LIGHT("Pure Light"),
+    CATPPUCCIN("Catppuccin"),
+    NORD("Nord Frost"),
+    CYBER("Cyber Neon"),
+    PAPER("Warm Paper");
+
+    val isLight: Boolean
+        get() = this == LIGHT || this == PAPER
 }
 
 data class LiquidGlassConfig(

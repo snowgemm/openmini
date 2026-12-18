@@ -40,6 +40,7 @@ data class UsageStats(
  */
 data class StreamingState(
     val isStreaming: Boolean = false,
+    val isThinking: Boolean = false,
     val thought: String = "",
     val text: String = "",
     val conversationId: String? = null
@@ -54,6 +55,7 @@ data class OpenMiniUiState(
     val errorBanner: String? = null,
     val generation: GenerationSettings = defaultGenerationSettings(""),
     val glass: LiquidGlassConfig = LiquidGlassConfig(),
+    val appearance: ChatAppearanceConfig = ChatAppearanceConfig(),
     val modelCatalog: List<String> = emptyList(),
     val modelCatalogBaseUrl: String? = null,
     val isLoadingModelCatalog: Boolean = false,
@@ -72,7 +74,7 @@ fun defaultGenerationSettings(apiKey: String): GenerationSettings = GenerationSe
     thinkingMode = ThinkingMode.DYNAMIC,
     thinkingLevel = ThinkingLevel.MEDIUM,
     thinkingBudget = 4096u,
-    includeThoughts = true,
+    includeThoughts = false,
     enableGoogleSearch = false
 )
 
@@ -86,7 +88,8 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(
         OpenMiniUiState(
             generation = loadGenerationSettings(),
-            glass = loadGlassConfig()
+            glass = loadGlassConfig(),
+            appearance = loadAppearanceSettings()
         )
     )
     val uiState: StateFlow<OpenMiniUiState> = _uiState.asStateFlow()
@@ -140,8 +143,31 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
                 ThinkingLevel.valueOf(prefs.getString("thinking_level", base.thinkingLevel.name) ?: base.thinkingLevel.name)
             }.getOrDefault(ThinkingLevel.MEDIUM),
             thinkingBudget = prefs.getInt("thinking_budget", base.thinkingBudget.toInt()).coerceAtLeast(0).toUInt(),
-            includeThoughts = prefs.getBoolean("include_thoughts", base.includeThoughts),
+            includeThoughts = false,
             enableGoogleSearch = prefs.getBoolean("enable_google_search", base.enableGoogleSearch)
+        )
+    }
+
+    private fun loadAppearanceSettings(): ChatAppearanceConfig {
+        val defaults = ChatAppearanceConfig()
+        return defaults.copy(
+            layout = runCatching {
+                ChatLayoutMode.valueOf(prefs.getString("chat_layout", defaults.layout.name) ?: defaults.layout.name)
+            }.getOrDefault(defaults.layout),
+            thinkingStyle = runCatching {
+                ThinkingCardStyle.valueOf(prefs.getString("thinking_style", defaults.thinkingStyle.name) ?: defaults.thinkingStyle.name)
+            }.getOrDefault(defaults.thinkingStyle),
+            thinkingDisplayMode = runCatching {
+                ThinkingDisplayMode.valueOf(prefs.getString("thinking_display", defaults.thinkingDisplayMode.name) ?: defaults.thinkingDisplayMode.name)
+            }.getOrDefault(defaults.thinkingDisplayMode),
+            fontPreset = runCatching {
+                ChatFontPreset.valueOf(prefs.getString("font_preset", defaults.fontPreset.name) ?: defaults.fontPreset.name)
+            }.getOrDefault(defaults.fontPreset),
+            fontSizeSp = prefs.getFloat("font_size_sp", defaults.fontSizeSp).coerceIn(12f, 22f),
+            lineHeightMultiplier = prefs.getFloat("line_height", defaults.lineHeightMultiplier).coerceIn(1.3f, 2f),
+            messageGapDp = prefs.getFloat("message_gap", defaults.messageGapDp).coerceIn(8f, 40f),
+            cornerRadiusDp = prefs.getFloat("message_radius", defaults.cornerRadiusDp).coerceIn(0f, 28f),
+            reduceMotion = prefs.getBoolean("reduce_motion", defaults.reduceMotion)
         )
     }
 
@@ -164,13 +190,19 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectProvider(baseUrl: String, model: String) {
-        val providerKey = keyStore.loadApiKey(providerIdFor(baseUrl))
+        val provider = providerIdFor(baseUrl)
+        val providerKey = keyStore.loadApiKey(provider)
         updateGeneration { current ->
             current.copy(
                 baseUrl = baseUrl,
                 model = model,
                 apiKey = providerKey,
-                thinkingMode = if (providerIdFor(baseUrl) == "gemini") current.thinkingMode else ThinkingMode.OFF,
+                topK = if (provider == "gemini") current.topK else 0u,
+                thinkingMode = when (provider) {
+                    "gemini" -> current.thinkingMode
+                    "openrouter" -> if (current.thinkingMode == ThinkingMode.OFF) ThinkingMode.DYNAMIC else current.thinkingMode
+                    else -> ThinkingMode.OFF
+                },
                 includeThoughts = false,
                 enableGoogleSearch = false
             )
@@ -259,7 +291,7 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
     fun updateGeneration(transform: (GenerationSettings) -> GenerationSettings) {
         val current = _uiState.value.generation
-        val updated = transform(current)
+        val updated = transform(current).copy(includeThoughts = false)
         prefs.edit()
             .putString("base_url", updated.baseUrl)
             .putString("model", updated.model)
@@ -323,6 +355,29 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             .putString("surface_style", updated.surfaceStyle.name)
             .apply()
         _uiState.update { it.copy(glass = updated) }
+    }
+
+    fun updateAppearance(transform: (ChatAppearanceConfig) -> ChatAppearanceConfig) {
+        val updated = transform(_uiState.value.appearance).let { value ->
+            value.copy(
+                fontSizeSp = value.fontSizeSp.coerceIn(12f, 22f),
+                lineHeightMultiplier = value.lineHeightMultiplier.coerceIn(1.3f, 2f),
+                messageGapDp = value.messageGapDp.coerceIn(8f, 40f),
+                cornerRadiusDp = value.cornerRadiusDp.coerceIn(0f, 28f)
+            )
+        }
+        prefs.edit()
+            .putString("chat_layout", updated.layout.name)
+            .putString("thinking_style", updated.thinkingStyle.name)
+            .putString("thinking_display", updated.thinkingDisplayMode.name)
+            .putString("font_preset", updated.fontPreset.name)
+            .putFloat("font_size_sp", updated.fontSizeSp)
+            .putFloat("line_height", updated.lineHeightMultiplier)
+            .putFloat("message_gap", updated.messageGapDp)
+            .putFloat("message_radius", updated.cornerRadiusDp)
+            .putBoolean("reduce_motion", updated.reduceMotion)
+            .apply()
+        _uiState.update { it.copy(appearance = updated) }
     }
 
     fun buildPayloadPreview(): String {
@@ -541,8 +596,13 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
         convId: String,
         action: (GenerationSettings, StreamCallback) -> Unit
     ) {
-        _streamingState.value = StreamingState(isStreaming = true, conversationId = convId)
         val configSnapshot = _uiState.value.generation
+        var isThinking = configSnapshot.thinkingMode != ThinkingMode.OFF
+        _streamingState.value = StreamingState(
+            isStreaming = true,
+            isThinking = isThinking,
+            conversationId = convId
+        )
 
         viewModelScope.launch(Dispatchers.IO) {
             val thoughtBuf = StringBuilder()
@@ -555,6 +615,7 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
                     lastEmitMs = now
                     _streamingState.value = StreamingState(
                         isStreaming = true,
+                        isThinking = isThinking,
                         thought = thoughtBuf.toString(),
                         text = textBuf.toString(),
                         conversationId = convId
@@ -564,11 +625,11 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
             val callback = object : StreamCallback {
                 override fun onThoughtDelta(text: String) {
-                    thoughtBuf.append(text)
-                    flushIfDue()
+                    // Raw model reasoning is intentionally not exposed in the chat UI.
                 }
 
                 override fun onTextDelta(text: String) {
+                    if (textBuf.isEmpty()) isThinking = false
                     textBuf.append(text)
                     flushIfDue()
                 }
