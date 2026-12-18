@@ -141,6 +141,14 @@ fn emit_visible_content(content: String, text: &mut String, callback: &dyn Strea
     }
 }
 
+fn safe_prefix_len(value: &str, max_len: usize) -> usize {
+    let mut end = max_len.min(value.len());
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
+}
+
 fn append_filtered_content(
     content: &str,
     inside_thought: &mut bool,
@@ -167,7 +175,10 @@ fn append_filtered_content(
         }
 
         // Retain only a possible partial marker at the end of this chunk.
-        let ready_len = pending.len().saturating_sub(marker.len().saturating_sub(1));
+        let ready_len = safe_prefix_len(
+            pending,
+            pending.len().saturating_sub(marker.len().saturating_sub(1)),
+        );
         if ready_len > 0 {
             if *inside_thought {
                 drop(pending.drain(..ready_len));
@@ -652,6 +663,38 @@ mod tests {
         assert_eq!(visible_text, "Answer:  visible text");
         assert_eq!(*callback.text.lock().unwrap(), "Answer:  visible text");
         assert!(!inside_thought);
+    }
+
+    #[test]
+    fn think_filter_keeps_utf8_character_boundaries_between_chunks() {
+        let callback = RecordingCallback::default();
+        let mut visible_text = String::new();
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
+
+        append_filtered_content(
+            "àaaaaa",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        append_filtered_content(
+            "b",
+            &mut inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
+
+        assert_eq!(visible_text, "àaaaaab");
+        assert_eq!(*callback.text.lock().unwrap(), "àaaaaab");
     }
 
     #[test]
