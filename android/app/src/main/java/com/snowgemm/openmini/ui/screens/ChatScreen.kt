@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -195,59 +194,124 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(62.dp)
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.size(68.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = "OPENMINI  ·  GEMINI",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Bạn muốn làm gì hôm nay?",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (state.generation.apiKey.isBlank()) {
-                            "Thêm API key trong Cài đặt để bắt đầu trò chuyện."
+                            "Thêm API key trong Cài đặt để bắt đầu trò chuyện"
                         } else {
-                            "Hỏi bất kỳ điều gì. OpenMini sẽ giúp bạn tìm câu trả lời."
+                            "Bắt đầu với một gợi ý hoặc nhập câu hỏi của bạn bên dưới."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
                     )
                     Spacer(Modifier.height(22.dp))
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         listOf(
-                            "Giải thích một khái niệm khó",
-                            "Lên ý tưởng cho dự án",
-                            "Rà soát và cải thiện đoạn code"
-                        ).forEach { suggestion ->
-                            AssistChip(
-                                onClick = { inputText = suggestion },
-                                label = { Text(suggestion, maxLines = 1) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            Triple(Icons.Rounded.AutoAwesome, "Giải thích điều khó", "Tìm hiểu một khái niệm mới"),
+                            Triple(Icons.Rounded.Edit, "Lên ý tưởng", "Khơi gợi hướng đi cho dự án"),
+                            Triple(Icons.Rounded.Search, "Cải thiện đoạn code", "Rà soát và đề xuất cách sửa")
+                        ).forEach { (icon, title, subtitle) ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liquidGlassSurface(
+                                        config = state.glass.copy(
+                                            tintAlpha = (state.glass.tintAlpha * 0.44f).coerceIn(0.12f, 0.38f),
+                                            rimGlow = (state.glass.rimGlow * 0.72f).coerceAtMost(1f)
+                                        ),
+                                        shape = RoundedCornerShape(18.dp),
+                                        focusX = 0.14f,
+                                        focusY = 0.08f,
+                                        borderWidth = 0.75.dp
+                                    )
+                                    .clickable {
+                                        inputText = when (title) {
+                                            "Giải thích điều khó" -> "Giải thích giúp mình một khái niệm khó hiểu"
+                                            "Lên ý tưởng" -> "Giúp mình lên ý tưởng cho một dự án"
+                                            else -> "Rà soát và đề xuất cách cải thiện đoạn code này:"
+                                        }
+                                    },
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.Transparent,
+                                tonalElevation = 0.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(38.dp),
+                                        shape = RoundedCornerShape(13.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
