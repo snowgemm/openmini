@@ -144,7 +144,7 @@ fun SettingsScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Thinking", "Sinh nội dung", "Giao diện", "Kiểu chữ").forEachIndexed { index, label ->
+            listOf("Thinking", "Sinh nội dung", "Giao diện", "Kiểu chữ", "Sao lưu").forEachIndexed { index, label ->
                 FilterChip(
                     selected = selectedSection == index,
                     onClick = { selectedSection = index },
