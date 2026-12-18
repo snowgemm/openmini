@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.URI
 import com.snowgemm.openmini.core.ThinkingLevel
 import com.snowgemm.openmini.core.ThinkingMode
 import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
@@ -71,6 +72,14 @@ private val ACCENT_SWATCHES = listOf(
     0xFF22D3EE
 )
 
+private fun isProviderEndpoint(baseUrl: String, host: String): Boolean = runCatching {
+    val uri = URI(baseUrl.trim())
+    uri.scheme.equals("https", ignoreCase = true) &&
+        uri.host.equals(host, ignoreCase = true) &&
+        (uri.port == -1 || uri.port == 443) &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+}.getOrDefault(false)
+
 @Composable
 fun SettingsScreen(
     state: OpenMiniUiState,
@@ -80,8 +89,11 @@ fun SettingsScreen(
     val generation = state.generation
     val glass = state.glass
     val appearance = state.appearance
-    val isGeminiProvider = generation.baseUrl.contains("generativelanguage.googleapis.com")
-    val isOpenRouterProvider = generation.baseUrl.contains("openrouter.ai")
+    val isGeminiProvider = isProviderEndpoint(
+        generation.baseUrl,
+        "generativelanguage.googleapis.com"
+    )
+    val isOpenRouterProvider = isProviderEndpoint(generation.baseUrl, "openrouter.ai")
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var jsonPreview by remember { mutableStateOf<String?>(null) }
     var backupMessage by remember { mutableStateOf<String?>(null) }
