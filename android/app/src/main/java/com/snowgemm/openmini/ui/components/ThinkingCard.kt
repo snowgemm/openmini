@@ -58,7 +58,7 @@ fun ThinkingCard(
     val styledSurface = when (appearance.thinkingStyle) {
         ThinkingCardStyle.CARD -> Modifier.liquidGlassSurface(
             config = glassConfig.copy(
-                tintAlpha = (glassConfig.tintAlpha * 0.82f).coerceAtLeast(0.12f)
+                tintAlpha = glassConfig.tintAlpha * 0.82f
             ),
             shape = shape,
             focusX = 0.2f,
