@@ -103,10 +103,10 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             ?: "https://generativelanguage.googleapis.com"
         val base = defaultGenerationSettings(keyStore.loadApiKey(providerIdFor(savedBaseUrl)))
         val storedModel = prefs.getString("model", base.model) ?: base.model
-        val migratedModel = if (storedModel.startsWith("gemini-2.5")) {
-            "gemini-3.8-flash"
-        } else {
-            storedModel
+        val migratedModel = when {
+            storedModel.startsWith("gemini-2.5") -> "gemini-3.8-flash"
+            providerIdFor(savedBaseUrl) == "openrouter" && storedModel == "openrouter/auto" -> "openrouter/free"
+            else -> storedModel
         }
         val storedThinkingMode = runCatching {
             ThinkingMode.valueOf(
