@@ -98,9 +98,9 @@ fun ThinkingCard(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = when (thoughtText) {
-                    "thinking" -> "Đang suy luận..."
+                    "thinking" -> "Đang tạo tóm tắt Thinking..."
                     "answering" -> "Đang tạo câu trả lời..."
-                    else -> if (isLive) "Tóm tắt suy luận · đang xử lý" else "Tóm tắt suy luận"
+                    else -> if (isLive) "Tóm tắt cách tiếp cận · đang xử lý" else "Tóm tắt cách tiếp cận"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = if (appearance.thinkingStyle == ThinkingCardStyle.TERMINAL) {
@@ -130,8 +130,8 @@ fun ThinkingCard(
                 Spacer(Modifier.height(7.dp))
                 Text(
                     text = when (thoughtText) {
-                        "thinking" -> "Model đang xử lý yêu cầu. Nếu provider hỗ trợ reasoning summary, bản tóm tắt sẽ xuất hiện tại đây."
-                        "answering" -> "Model đã bắt đầu tạo câu trả lời."
+                        "thinking" -> "OpenMini đang chờ model tạo phần giải thích ngắn dành cho người dùng. Nội dung này không phải suy luận nội bộ."
+                        "answering" -> "Model đã bắt đầu tạo câu trả lời. Phần giải thích ngắn sẽ xuất hiện nếu model gửi đúng định dạng."
                         else -> thoughtText
                     },
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),

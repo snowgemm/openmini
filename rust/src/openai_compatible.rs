@@ -51,10 +51,19 @@ pub fn build_request_body(
     }
 
     let mut messages = Vec::with_capacity(history.len() + 1);
-    if !config.system_instruction.trim().is_empty() {
+    let mut system_instruction = config.system_instruction.trim().to_string();
+    if is_openrouter && config.thinking_mode != crate::ThinkingMode::Off {
+        if !system_instruction.is_empty() {
+            system_instruction.push_str("\n\n");
+        }
+        system_instruction.push_str(
+            "OpenMini response format: Before the answer, provide one concise, user-facing              high-level explanation of the approach in 1-3 sentences, enclosed exactly in              <openmini-summary>...</openmini-summary>. This is a brief explanation for the user,              not private chain-of-thought. Do not reveal hidden analysis or detailed internal              deliberation. Then provide the answer normally. Do not repeat these tags."
+        );
+    }
+    if !system_instruction.trim().is_empty() {
         messages.push(json!({
             "role": "system",
-            "content": config.system_instruction.trim()
+            "content": system_instruction.trim()
         }));
     }
     for message in history.iter().filter(|message| !message.content.is_empty()) {
@@ -149,55 +158,101 @@ fn safe_prefix_len(value: &str, max_len: usize) -> usize {
     end
 }
 
+fn append_summary_content(
+    content: &str,
+    full_summary: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    if content.is_empty() || full_summary.chars().count() >= 8_000 {
+        return;
+    }
+    let remaining = 8_000usize.saturating_sub(full_summary.chars().count());
+    let bounded: String = content.chars().take(remaining).collect();
+    if bounded.is_empty() {
+        return;
+    }
+    full_summary.push_str(&bounded);
+    callback.on_thought_delta(bounded);
+}
+
 fn append_filtered_content(
     content: &str,
     inside_thought: &mut bool,
+    inside_summary: &mut bool,
     pending: &mut String,
     text: &mut String,
+    full_summary: &mut String,
     callback: &dyn StreamCallback,
 ) {
+    const OPEN_THOUGHT: &str = "<think>";
+    const CLOSE_THOUGHT: &str = "</think>";
+    const OPEN_SUMMARY: &str = "<openmini-summary>";
+    const CLOSE_SUMMARY: &str = "</openmini-summary>";
+
     pending.push_str(content);
 
     loop {
         let marker = if *inside_thought {
-            "</think>"
+            pending.find(CLOSE_THOUGHT).map(|index| (index, CLOSE_THOUGHT, false))
+        } else if *inside_summary {
+            pending.find(CLOSE_SUMMARY).map(|index| (index, CLOSE_SUMMARY, false))
         } else {
-            "<think>"
-        };
-        if let Some(marker_start) = pending.find(marker) {
-            if !*inside_thought && marker_start > 0 {
-                let visible: String = pending.drain(..marker_start).collect();
-                emit_visible_content(visible, text, callback);
+            let thought = pending.find(OPEN_THOUGHT).map(|index| (index, OPEN_THOUGHT, true));
+            let summary = pending.find(OPEN_SUMMARY).map(|index| (index, OPEN_SUMMARY, true));
+            match (thought, summary) {
+                (Some(left), Some(right)) => Some(if left.0 <= right.0 { left } else { right }),
+                (Some(found), None) | (None, Some(found)) => Some(found),
+                (None, None) => None,
             }
-            pending.drain(..marker_start + marker.len());
-            *inside_thought = !*inside_thought;
+        };
+
+        if let Some((marker_start, marker_text, opening)) = marker {
+            let prefix: String = pending.drain(..marker_start).collect();
+            if *inside_summary {
+                append_summary_content(&prefix, full_summary, callback);
+            } else if !*inside_thought {
+                emit_visible_content(prefix, text, callback);
+            }
+            pending.drain(..marker_text.len());
+            if marker_text == OPEN_THOUGHT || marker_text == CLOSE_THOUGHT {
+                *inside_thought = opening;
+            } else {
+                *inside_summary = opening;
+            }
             continue;
         }
 
-        // Retain only a possible partial marker at the end of this chunk.
-        let ready_len = safe_prefix_len(
-            pending,
-            pending.len().saturating_sub(marker.len().saturating_sub(1)),
-        );
+        let keep_len = if *inside_thought {
+            CLOSE_THOUGHT.len() - 1
+        } else if *inside_summary {
+            CLOSE_SUMMARY.len() - 1
+        } else {
+            OPEN_THOUGHT.len().max(OPEN_SUMMARY.len()) - 1
+        };
+        let ready_len = safe_prefix_len(pending, pending.len().saturating_sub(keep_len));
         if ready_len > 0 {
-            if *inside_thought {
-                drop(pending.drain(..ready_len));
-            } else {
-                let visible: String = pending.drain(..ready_len).collect();
-                emit_visible_content(visible, text, callback);
+            let ready: String = pending.drain(..ready_len).collect();
+            if *inside_summary {
+                append_summary_content(&ready, full_summary, callback);
+            } else if !*inside_thought {
+                emit_visible_content(ready, text, callback);
             }
         }
         break;
     }
 }
-
 fn flush_filtered_content(
     inside_thought: bool,
+    inside_summary: bool,
     pending: &mut String,
     text: &mut String,
+    full_summary: &mut String,
     callback: &dyn StreamCallback,
 ) {
-    if !inside_thought && !pending.is_empty() {
+    if inside_summary {
+        let remaining = std::mem::take(pending);
+        append_summary_content(&remaining, full_summary, callback);
+    } else if !inside_thought && !pending.is_empty() {
         emit_visible_content(std::mem::take(pending), text, callback);
     } else {
         pending.clear();
@@ -227,12 +282,7 @@ fn append_safe_reasoning_summary(
 
     for chunk in chunks {
         let clean = chunk.trim();
-        if clean.is_empty() || full_summary.chars().count() >= 8_000 {
-            continue;
-        }
-        let remaining = 8_000usize.saturating_sub(full_summary.chars().count());
-        let bounded: String = clean.chars().take(remaining).collect();
-        if bounded.is_empty() {
+        if clean.is_empty() {
             continue;
         }
         if !full_summary.is_empty()
@@ -240,10 +290,9 @@ fn append_safe_reasoning_summary(
             && !full_summary.ends_with('\n')
             && !full_summary.ends_with('\t')
         {
-            full_summary.push(' ');
+            append_summary_content(" ", full_summary, callback);
         }
-        full_summary.push_str(&bounded);
-        callback.on_thought_delta(bounded);
+        append_summary_content(clean, full_summary, callback);
     }
 }
 
@@ -251,6 +300,7 @@ fn dispatch_chunk(
     raw: &str,
     text: &mut String,
     inside_thought: &mut bool,
+    inside_summary: &mut bool,
     pending_content: &mut String,
     full_summary: &mut String,
     callback: &dyn StreamCallback,
@@ -278,7 +328,15 @@ fn dispatch_chunk(
         append_safe_reasoning_summary(delta, full_summary, callback);
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
-            append_filtered_content(content, inside_thought, pending_content, text, callback);
+            append_filtered_content(
+                content,
+                inside_thought,
+                inside_summary,
+                pending_content,
+                text,
+                full_summary,
+                callback,
+            );
         }
     }
 
@@ -438,6 +496,7 @@ pub async fn stream_chat_completions(
     let mut text = String::new();
     let mut full_summary = String::new();
     let mut inside_thought = false;
+    let mut inside_summary = false;
     let mut pending_content = String::new();
     let mut reader = ByteSseLineReader::new();
     let mut stream = response.bytes_stream();
@@ -448,8 +507,10 @@ pub async fn stream_chat_completions(
                 if cancel.is_ok() {
                     flush_filtered_content(
                         inside_thought,
+                        inside_summary,
                         &mut pending_content,
                         &mut text,
+                        &mut full_summary,
                         callback,
                     );
                     return Ok(StreamOutcome {
@@ -470,6 +531,7 @@ pub async fn stream_chat_completions(
                                 data,
                                 &mut text,
                                 &mut inside_thought,
+                                &mut inside_summary,
                                 &mut pending_content,
                                 &mut full_summary,
                                 callback,
@@ -489,6 +551,7 @@ pub async fn stream_chat_completions(
                                 data,
                                 &mut text,
                                 &mut inside_thought,
+                                &mut inside_summary,
                                 &mut pending_content,
                                 &mut full_summary,
                                 callback,
@@ -501,7 +564,14 @@ pub async fn stream_chat_completions(
         }
     }
 
-    flush_filtered_content(inside_thought, &mut pending_content, &mut text, callback);
+    flush_filtered_content(
+        inside_thought,
+        inside_summary,
+        &mut pending_content,
+        &mut text,
+        &mut full_summary,
+        callback,
+    );
 
     Ok(StreamOutcome {
         full_thought: full_summary,
@@ -658,12 +728,14 @@ mod tests {
         let mut visible_text = String::new();
 
         let mut inside_thought = false;
+        let mut inside_summary = false;
         let mut pending_content = String::new();
         let mut full_summary = String::new();
         dispatch_chunk(
             r#"{"choices":[{"delta":{"reasoning_content":"private reasoning","content":"visible answer"}}]}"#,
             &mut visible_text,
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut full_summary,
             &callback,
@@ -671,8 +743,10 @@ mod tests {
         .unwrap();
         flush_filtered_content(
             inside_thought,
+            inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
 
@@ -703,6 +777,7 @@ mod tests {
         let callback = SummaryRecordingCallback::default();
         let mut visible_text = String::new();
         let mut inside_thought = false;
+        let mut inside_summary = false;
         let mut pending_content = String::new();
         let mut full_summary = String::new();
 
@@ -718,6 +793,7 @@ mod tests {
             }}]}"#,
             &mut visible_text,
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut full_summary,
             &callback,
@@ -725,8 +801,10 @@ mod tests {
         .unwrap();
         flush_filtered_content(
             inside_thought,
+            inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
 
@@ -740,37 +818,89 @@ mod tests {
     }
 
     #[test]
+    fn generated_user_facing_summary_is_extracted_from_streamed_content() {
+        let callback = SummaryRecordingCallback::default();
+        let mut visible_text = String::new();
+        let mut inside_thought = false;
+        let mut inside_summary = false;
+        let mut pending_content = String::new();
+        let mut full_summary = String::new();
+
+        append_filtered_content(
+            "Lead-in <openmini-sum",
+            &mut inside_thought,
+            &mut inside_summary,
+            &mut pending_content,
+            &mut visible_text,
+            &mut full_summary,
+            &callback,
+        );
+        append_filtered_content(
+            "mary>Brief user-facing explanation.</openmini-summary>Final answer.",
+            &mut inside_thought,
+            &mut inside_summary,
+            &mut pending_content,
+            &mut visible_text,
+            &mut full_summary,
+            &callback,
+        );
+        flush_filtered_content(
+            inside_thought,
+            inside_summary,
+            &mut pending_content,
+            &mut visible_text,
+            &mut full_summary,
+            &callback,
+        );
+
+        assert_eq!(full_summary, "Brief user-facing explanation.");
+        assert_eq!(*callback.summary.lock().unwrap(), "Brief user-facing explanation.");
+        assert_eq!(visible_text, "Lead-in Final answer.");
+        assert_eq!(*callback.text.lock().unwrap(), "Lead-in Final answer.");
+    }
+
+    #[test]
     fn think_tags_split_across_chunks_are_filtered_from_visible_content() {
         let callback = RecordingCallback::default();
         let mut visible_text = String::new();
         let mut inside_thought = false;
+        let mut inside_summary = false;
         let mut pending_content = String::new();
+        let mut full_summary = String::new();
 
         append_filtered_content(
             "Answer: <thi",
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
         append_filtered_content(
             "nk>private thought</thi",
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
         append_filtered_content(
             "nk> visible text",
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
         flush_filtered_content(
             inside_thought,
+            inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
 
@@ -784,26 +914,34 @@ mod tests {
         let callback = RecordingCallback::default();
         let mut visible_text = String::new();
         let mut inside_thought = false;
+        let mut inside_summary = false;
         let mut pending_content = String::new();
+        let mut full_summary = String::new();
 
         append_filtered_content(
             "àaaaaa",
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
         append_filtered_content(
             "b",
             &mut inside_thought,
+            &mut inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
         flush_filtered_content(
             inside_thought,
+            inside_summary,
             &mut pending_content,
             &mut visible_text,
+            &mut full_summary,
             &callback,
         );
 
@@ -824,6 +962,10 @@ mod tests {
         assert_eq!(body["top_k"], 40);
         assert_eq!(body["reasoning"]["effort"], "high");
         assert!(body.get("include_reasoning").is_none());
+        assert!(body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<openmini-summary>...</openmini-summary>"));
     }
 
     #[test]
