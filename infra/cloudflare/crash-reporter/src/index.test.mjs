@@ -108,12 +108,12 @@ test('rejects oversized request bodies', async () => {
 
 test('fails closed when the GitHub secret or limiter binding is missing', async () => {
   assert.ok(worker);
-  const missingToken = creatEnv({ token: '' });
+  const missingToken = createEnv({ token: '' });
   const response = await submit(validReport(), missingToken.env);
   assert.equal(response.status, 503);
   assert.equal(missingToken.calls.length, 0);
 
-  const missingLimiter = creatEnv();
+  const missingLimiter = createEnv();
   delete missingLimiter.env.CRASH_RATE_LIMITER;
   const responseWithoutLimiter = await submit(validReport(), missingLimiter.env);
   assert.equal(responseWithoutLimiter.status, 503);
@@ -121,7 +121,7 @@ test('fails closed when the GitHub secret or limiter binding is missing', async 
 
 test('enforces the configured rate limit before contacting GitHub', async () => {
   assert.ok(worker);
-  const { env, calls } = creatEnv({ rateAllowed: false });
+  const { env, calls } = createEnv({ rateAllowed: false });
   const response = await submit(validReport(), env);
   assert.equal(response.status, 429);
   assert.equal(calls.length, 0);
