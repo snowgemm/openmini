@@ -1,70 +1,40 @@
-# OpenMini release and in-app updates
+# OpenMini Android updates
 
-OpenMini's **Settings → Cập nhật** screen checks the GitHub Releases API for the selected Stable or Nightly channel. It downloads the APK and the updater manifest, verifies SHA-256, checks package name/version code, compares the APK signing certificate with the installed app, then opens Android's package installer. Android always asks the user to confirm installation.
+OpenMini uses the same two-stage release pipeline as Nexora:
 
-## One-time signing setup
+1. **Build OpenMini Android** tests Rust and Android, builds signed ABI-specific APKs on trusted pushes, and uploads an immutable Actions artifact.
+2. **Publish OpenMini Android Releases** runs only after a successful build. It verifies the exact source commit, manifest, APK sizes and SHA-256 checksums, then publishes the Stable or Nightly channel.
 
-All installable updates must be signed with the **same private signing key**. Never generate a new key for each release, commit the keystore, or place its passwords in the repository.
+## Channels
 
-Create a dedicated Android upload keystore in a safe location:
+- **Nightly** follows pushes to `main` and updates the fixed GitHub Release tag `nightly`. It is marked as a prerelease.
+- **Stable** follows version tags such as `v0.2.1` and updates the fixed GitHub Release tag `stable`. It is the latest stable release.
+- APKs are split for `arm64-v8a` and `armeabi-v7a`; the updater selects the device ABI.
+- Both channels use the same persistent signing key and a globally increasing Android versionCode.
 
-```bash
-keytool -genkeypair -v \
-  -keystore openmini-release.jks \
-  -alias openmini-release \
-  -keyalg RSA -keysize 4096 -validity 10000
-```
+## Signing setup
 
-Back up the keystore and passwords in a password manager/offline secure storage. Loss of this key prevents in-place updates signed with the old key.
+Configure these four Repository Actions secrets before the first trusted push or version tag:
 
-Add these four **Repository Actions secrets** in GitHub → Settings → Secrets and variables → Actions:
+- `OPENMINI_KEYSTORE_BASE64`
+- `OPENMINI_STORE_PASSWORD`
+- `OPENMINI_KEY_ALIAS`
+- `OPENMINI_KEY_PASSWORD`
 
-- `OPENMINI_KEYSTORE_BASE64`: Base64 of the complete `openmini-release.jks` file.
-- `OPENMINI_STORE_PASSWORD`: keystore password.
-- `OPENMINI_KEY_ALIAS`: `openmini-release` (or the alias chosen above).
-- `OPENMINI_KEY_PASSWORD`: key password.
-
-Linux/macOS: `base64 -w 0 openmini-release.jks` (on macOS use `base64 < openmini-release.jks | tr -d '\\n'`). PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("openmini-release.jks"))`.
-
-Do not paste the keystore or passwords into chat, source files, workflow logs, or commits.
-
-## Publish a release
-
-Open Actions → **Publish OpenMini Release** → Run workflow.
-
-For Stable:
-- Tag: `v0.2.1`
-- Version name: `0.2.1`
-- Version code: a number greater than every previously published build, e.g. `3`
-- Channel: `stable`
-
-For Nightly:
-- Tag: `nightly-20261219.1`
-- Version name: `0.2.1-nightly.20261219.1`
-- Version code: the next globally increasing number
-- Channel: `nightly`
-
-Version code must increase across **both** channels; Android does not allow installing an APK with a lower version code over a newer one. Stable releases are regular GitHub Releases. Nightly releases are marked as prereleases. The workflow publishes the signed APK plus `openmini-update.json`, which contains the package, version, channel, minimum SDK, APK asset name, and SHA-256 digest.
-
-Do not re-use an existing tag or release. Publish a new version code for every update.
+Keep the keystore and passwords in secure storage. Never commit them or print them in workflow logs. The same key must be used for every release.
 
 ## First install / migration from Debug
 
-Existing CI Debug APKs are signed with a debug certificate, not the persistent Release key. Android will not permit a Release APK to update such an installation. The updater detects this and refuses the install instead of silently failing.
+Debug APKs use the Android debug certificate. The first Release APK uses the persistent release certificate. Android does not allow one to update the other in place. Back up/export any needed local data, uninstall the Debug build, then install the first signed Release APK manually. After that one-time migration, Stable and Nightly updates can install over the existing Release app because they share the signing key.
 
-For the first transition, install the first signed Release APK manually after removing the old Debug app. **Uninstalling the Debug app deletes its private app data**, including local chat history and preferences. Export any data that you need before uninstalling; the current settings JSON backup does not include chat history or API keys. After the first signed Release is installed, subsequent Stable/Nightly builds signed with the same key can update in place.
+## In-app update behavior
 
-## Security behavior
+Settings → Cập nhật checks the fixed `nightly` or `stable` GitHub Release, validates the release channel and schema-versioned manifest, and selects the device ABI. Downloads are bounded and cancellable, partial files are discarded, and the APK must match its declared size and SHA-256. Before Android Installer opens, OpenMini checks package name, versionCode and installed signing-certificate fingerprint. Android still requires user confirmation.
 
-- HTTPS-only GitHub API and asset downloads.
-- Only GitHub release asset hosts are accepted, including GitHub's asset redirect host.
-- APK size is capped at 250 MB; partial downloads are discarded.
-- SHA-256 must match the release manifest.
-- Package name and version code are checked against the manifest.
-- Installed and downloaded APK signing certificates must match.
-- The APK is stored only in the app's cache directory and exposed to Android Installer using a scoped FileProvider URI.
-- No silent installation: Android's installer confirmation remains required.
+The updater only follows HTTPS redirects to GitHub API/release asset hosts. Release asset URLs must match the exact repository, fixed channel tag and expected ABI filename.
 
-## Current availability
+## Release operations
 
-The repository may have no Releases until the signing secrets are configured and the first release workflow has been run. The updater reports this clearly; a successful Debug build alone does not create an installable update feed.
+- Push to `main`: build and publish Nightly after CI succeeds.
+- Push a valid `vMAJOR.MINOR.PATCH` tag: build and publish Stable after CI succeeds.
+- Pull requests: run tests and build an unsigned Debug APK; no signing secrets are needed.

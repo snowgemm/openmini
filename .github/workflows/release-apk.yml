@@ -1,231 +1,130 @@
-name: Publish OpenMini Release
+name: Publish OpenMini Android Releases
+
+on:
+  workflow_run:
+    workflows: [Build OpenMini Android]
+    types: [completed]
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
-  group: openmini-release-${{ inputs.tag_name }}
+  group: openmini-android-direct-releases
   cancel-in-progress: false
-
-on:
-  workflow_dispatch:
-    inputs:
-      tag_name:
-        description: "Release tag (stable: v0.2.1; nightly: nightly-YYYYMMDD.N)"
-        required: true
-        type: string
-      version_name:
-        description: "Android versionName (stable: 0.2.1; nightly: 0.2.1-nightly.20261219.1)"
-        required: true
-        type: string
-      version_code:
-        description: "Android versionCode; must increase for every release on either channel"
-        required: true
-        type: string
-      channel:
-        description: "Release channel"
-        required: true
-        type: choice
-        options:
-          - stable
-          - nightly
 
 jobs:
   publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.head_branch == 'main' ||
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
-      NDK_VERSION: "27.2.12479018"
-      TAG_NAME: ${{ inputs.tag_name }}
-      VERSION_NAME: ${{ inputs.version_name }}
-      VERSION_CODE: ${{ inputs.version_code }}
-      CHANNEL: ${{ inputs.channel }}
-      OPENMINI_KEYSTORE_BASE64: ${{ secrets.OPENMINI_KEYSTORE_BASE64 }}
-      OPENMINI_STORE_PASSWORD: ${{ secrets.OPENMINI_STORE_PASSWORD }}
-      OPENMINI_KEY_ALIAS: ${{ secrets.OPENMINI_KEY_ALIAS }}
-      OPENMINI_KEY_PASSWORD: ${{ secrets.OPENMINI_KEY_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Validate release inputs and signing secrets
+      - name: Verify successful source build and current ref
+        id: source
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
-          [[ "$VERSION_NAME" =~ ^[0-9A-Za-z][0-9A-Za-z.+_-]*$ ]]
-          if [[ "$CHANNEL" == "stable" ]]; then
-            [[ "$TAG_NAME" == v* ]]
+          RUN_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
+          [[ "$(jq -r '.head_sha' <<< "$RUN_JSON")" == "$TARGET_SHA" ]]
+          [[ "$(jq -r '.conclusion' <<< "$RUN_JSON")" == success ]]
+          [[ "$(jq -r '.event' <<< "$RUN_JSON")" == push ]]
+          [[ "$(jq -r '.head_repository.full_name // empty' <<< "$RUN_JSON")" == "$GITHUB_REPOSITORY" ]]
+          if [[ "$HEAD_BRANCH" == main ]]; then
+            CHANNEL=nightly; TAG=nightly; TITLE="OpenMini Nightly"
+            CURRENT_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')"
           else
-            [[ "$TAG_NAME" == nightly-* ]]
+            [[ "$HEAD_BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]
+            CHANNEL=stable; TAG=stable; TITLE="OpenMini Stable"
+            CURRENT_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_BRANCH" --jq '.sha')"
           fi
-          test -n "$OPENMINI_KEYSTORE_BASE64"
-          test -n "$OPENMINI_STORE_PASSWORD"
-          test -n "$OPENMINI_KEY_ALIAS"
-          test -n "$OPENMINI_KEY_PASSWORD"
+          if [[ "$CURRENT_SHA" != "$TARGET_SHA" ]]; then
+            echo "::notice::Skipping stale release build $TARGET_SHA; ref now points to $CURRENT_SHA."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "publish=true"
+            echo "channel=$CHANNEL"
+            echo "tag=$TAG"
+            echo "title=$TITLE"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
+      - name: Download matching build artifact
+        if: steps.source.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          ARTIFACT="openmini-${{ steps.source.outputs.channel }}-release-$TARGET_SHA"
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir dist
+          test -s dist/OpenMini-Update.json
+          test -s dist/SHA256SUMS
 
-      - name: Restore persistent Android signing key
+      - name: Validate manifest, APKs and checksums
+        if: steps.source.outputs.publish == 'true'
         shell: bash
+        env:
+          CHANNEL: ${{ steps.source.outputs.channel }}
+          TAG: ${{ steps.source.outputs.tag }}
         run: |
           set -euo pipefail
-          umask 077
-          printf '%s' "$OPENMINI_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/openmini-release.jks"
-          test -s "$RUNNER_TEMP/openmini-release.jks"
-          echo "OPENMINI_KEYSTORE_PATH=$RUNNER_TEMP/openmini-release.jks" >> "$GITHUB_ENV"
+          jq -e --arg channel "$CHANNEL" '
+            .schemaVersion == 1 and
+            .packageName == "com.snowgemm.openmini" and
+            .channel == $channel and
+            (.versionCode | type == "number" and . > 0) and
+            (.commit | test("^[a-f0-9]{40}$")) and
+            (.assets["arm64-v8a"] != null) and
+            (.assets["armeabi-v7a"] != null)
+          ' dist/OpenMini-Update.json >/dev/null
+          for ABI in arm64-v8a armeabi-v7a; do
+            FILE="$(jq -r --arg abi "$ABI" '.assets[$abi].file // empty' dist/OpenMini-Update.json)"
+            SHA="$(jq -r --arg abi "$ABI" '.assets[$abi].sha256 // empty' dist/OpenMini-Update.json)"
+            SIZE="$(jq -r --arg abi "$ABI" '.assets[$abi].sizeBytes // empty' dist/OpenMini-Update.json)"
+            URL="$(jq -r --arg abi "$ABI" '.assets[$abi].url // empty' dist/OpenMini-Update.json)"
+            EXPECTED="OpenMini-${CHANNEL^}-$ABI.apk"
+            [[ "$FILE" == "$EXPECTED" && "$SHA" =~ ^[a-f0-9]{64}$ && "$SIZE" =~ ^[1-9][0-9]*$ ]]
+            [[ "$URL" == "https://github.com/snowgemm/openmini/releases/download/$TAG/$EXPECTED" ]]
+            test -s "dist/$EXPECTED"
+            [[ "$(stat -c '%s' "dist/$EXPECTED")" == "$SIZE" ]]
+            echo "$SHA  $EXPECTED" | sha256sum --check --status
+          done
+          (cd dist && sha256sum --check SHA256SUMS)
 
-      - name: Install Android CLI
-        run: |
-          sudo mkdir -p /etc/apt/keyrings
-          curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
-            | sudo gpg --dearmor -o /etc/apt/keyrings/google-android-cli.gpg
-          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-android-cli.gpg] http://dl.google.com/android/cli/latest/debian/ stable main" \
-            | sudo tee /etc/apt/sources.list.d/google-android-cli.list
-          sudo apt-get update
-          sudo apt-get install -y android-cli
-          android --version
-
-      - name: Install Android SDK platform, build-tools and NDK
-        run: |
-          android --sdk="$ANDROID_HOME" sdk install \
-            platforms/android-35 \
-            build-tools/35.0.0 \
-            ndk/27.2.12479018
-
-      - name: Setup Rust toolchain (host + Android targets)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-
-      - name: Cache Cargo & Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-
-      - name: Check Rust formatting
-        working-directory: rust
-        run: cargo fmt --all -- --check
-
-      - name: Run Rust unit tests
-        working-directory: rust
-        env:
-          CARGO_TERM_COLOR: always
-        run: cargo test --all-targets --verbose
-
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2.90.11
-        with:
-          tool: cargo-ndk
-
-      - name: Build Rust core for Android ABIs
-        working-directory: rust
-        env:
-          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
-        run: |
-          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
-          test -d "$ANDROID_NDK_HOME"
-          mkdir -p ../android/app/src/main/jniLibs
-          cargo ndk -t arm64-v8a -t armeabi-v7a --platform 26 \
-            -o ../android/app/src/main/jniLibs build --release
-
-      - name: Build unstripped host library for UniFFI metadata
-        working-directory: rust
-        run: cargo build --lib --verbose
-
-      - name: Generate Kotlin UniFFI bindings
-        working-directory: rust
-        run: |
-          cargo run --features bindgen --bin uniffi-bindgen -- generate \
-            --library target/debug/libopenmini_core.so \
-            --config uniffi.toml \
-            --language kotlin \
-            --out-dir ../android/app/src/main/java \
-            --no-format
-
-      - name: Verify native libraries and UniFFI Kotlin output
-        run: |
-          test -f android/app/src/main/jniLibs/arm64-v8a/libopenmini_core.so
-          test -f android/app/src/main/jniLibs/armeabi-v7a/libopenmini_core.so
-          test -f android/app/src/main/java/com/snowgemm/openmini/core/openmini_core.kt
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          gradle-version: "8.10.2"
-
-      - name: Build signed Release APK
-        working-directory: android
-        env:
-          OPENMINI_STORE_PASSWORD: ${{ secrets.OPENMINI_STORE_PASSWORD }}
-          OPENMINI_KEY_ALIAS: ${{ secrets.OPENMINI_KEY_ALIAS }}
-          OPENMINI_KEY_PASSWORD: ${{ secrets.OPENMINI_KEY_PASSWORD }}
-        run: |
-          gradle --no-daemon :app:assembleRelease --stacktrace \
-            -PopenminiVersionName="$VERSION_NAME" \
-            -PopenminiVersionCode="$VERSION_CODE"
-
-      - name: Verify APK signature and create update manifest
-        id: release_files
+      - name: Publish or update fixed channel release
+        if: steps.source.outputs.publish == 'true'
         shell: bash
-        run: |
-          set -euo pipefail
-          APK_NAME="OpenMini-${CHANNEL}-${VERSION_NAME}.apk"
-          APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK_PATH"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK_PATH"
-          mkdir -p dist
-          cp "$APK_PATH" "dist/$APK_NAME"
-          VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" CHANNEL="$CHANNEL" APK_NAME="$APK_NAME" APK_PATH="dist/$APK_NAME" python3 - <<'PY'
-          import hashlib, json, os
-          digest = hashlib.sha256()
-          with open(os.environ["APK_PATH"], "rb") as stream:
-              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                  digest.update(chunk)
-          manifest = {
-              "packageName": "com.snowgemm.openmini",
-              "versionName": os.environ["VERSION_NAME"],
-              "versionCode": int(os.environ["VERSION_CODE"]),
-              "channel": os.environ["CHANNEL"],
-              "minSdk": 26,
-              "apkAsset": os.environ["APK_NAME"],
-              "sha256": digest.hexdigest()
-          }
-          with open("dist/openmini-update.json", "w", encoding="utf-8") as output:
-              json.dump(manifest, output, ensure_ascii=False, indent=2)
-              output.write("\n")
-          PY
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
-
-      - name: Publish GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
-          APK_NAME: ${{ steps.release_files.outputs.apk_name }}
+          CHANNEL: ${{ steps.source.outputs.channel }}
+          TAG: ${{ steps.source.outputs.tag }}
+          TITLE: ${{ steps.source.outputs.title }}
         run: |
           set -euo pipefail
-          if [[ "$CHANNEL" == "nightly" ]]; then
-            gh release create "$TAG_NAME" \
-              "dist/$APK_NAME" dist/openmini-update.json \
-              --title "OpenMini $VERSION_NAME (Nightly)" \
-              --generate-notes --prerelease
+          NOTES="dist/RELEASE-NOTES.md"
+          {
+            echo "## $TITLE"
+            echo
+            echo "Verified Android build: $TARGET_SHA"
+            echo
+            echo "### Changes"
+            gh api "repos/$GITHUB_REPOSITORY/commits?sha=$TARGET_SHA&per_page=30"               --jq '.[] | "- " + (.commit.message | split("\n")[0]) + " (" + .sha[0:7] + ")"'
+            echo
+            echo "### Checksums"
+            cat dist/SHA256SUMS
+          } > "$NOTES"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY"               --title "$TITLE" --notes-file "$NOTES"               $([[ "$CHANNEL" == nightly ]] && echo --prerelease || echo --latest)
+            gh release upload "$TAG" dist/OpenMini-*.apk dist/OpenMini-Update.json dist/SHA256SUMS               --repo "$GITHUB_REPOSITORY" --clobber
+          elif [[ "$CHANNEL" == nightly ]]; then
+            gh release create "$TAG" dist/OpenMini-*.apk dist/OpenMini-Update.json dist/SHA256SUMS               --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" --prerelease
           else
-            gh release create "$TAG_NAME" \
-              "dist/$APK_NAME" dist/openmini-update.json \
-              --title "OpenMini $VERSION_NAME" \
-              --generate-notes --latest
+            gh release create "$TAG" dist/OpenMini-*.apk dist/OpenMini-Update.json dist/SHA256SUMS               --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$NOTES" --latest
           fi
-
-      - name: Upload signed APK artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: OpenMini-${{ inputs.channel }}-${{ inputs.version_name }}
-          path: |
-            dist/*.apk
-            dist/openmini-update.json
-          retention-days: 90
