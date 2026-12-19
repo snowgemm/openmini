@@ -712,6 +712,12 @@ mod tests {
             &callback,
         )
         .unwrap();
+        flush_filtered_content(
+            inside_thought,
+            &mut pending_content,
+            &mut visible_text,
+            &callback,
+        );
 
         assert_eq!(full_summary, "Compared the available options.");
         assert_eq!(
