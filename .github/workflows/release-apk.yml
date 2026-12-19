@@ -95,7 +95,7 @@ jobs:
             [[ "$URL" == "https://github.com/snowgemm/openmini/releases/download/$TAG/$EXPECTED" ]]
             test -s "dist/$EXPECTED"
             [[ "$(stat -c '%s' "dist/$EXPECTED")" == "$SIZE" ]]
-            echo "$SHA  $EXPECTED" | sha256sum --check --status
+            (cd dist && echo "$SHA  $EXPECTED" | sha256sum --check --status)
           done
           (cd dist && sha256sum --check SHA256SUMS)
 
