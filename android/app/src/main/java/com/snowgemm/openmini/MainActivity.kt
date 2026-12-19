@@ -43,6 +43,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
+import com.snowgemm.openmini.diagnostics.CrashDiagnosticsRepository
+import com.snowgemm.openmini.diagnostics.CrashReportUploader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
 import com.snowgemm.openmini.ui.glass.BottomTabItem
 import com.snowgemm.openmini.ui.glass.LiquidBottomBar
@@ -56,6 +61,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val diagnostics = CrashDiagnosticsRepository(applicationContext)
+                diagnostics.collectPreviousExits()
+                CrashReportUploader(diagnostics).uploadPending()
+            }
+        }
         setContent {
             OpenMiniApp(window = window)
         }

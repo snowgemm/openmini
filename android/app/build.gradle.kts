@@ -14,6 +14,11 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("openminiVersionCode").orNull?.toIntOrNull() ?: 2
         versionName = providers.gradleProperty("openminiVersionName").orElse("0.2.0").get()
+        buildConfigField(
+            "String",
+            "CRASH_REPORT_ENDPOINT",
+            "\"https://openmini-crash.openmini-crash.workers.dev/v1/crash-reports\""
+        )
 
     }
 
@@ -54,7 +59,10 @@ android {
 
     kotlinOptions { jvmTarget = "17" }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -84,4 +92,5 @@ dependencies {
     implementation("com.airbnb.android:lottie-compose:6.7.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    testImplementation("junit:junit:4.13.2")
 }

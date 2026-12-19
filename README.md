@@ -28,6 +28,10 @@ Mở **Cài đặt → Cập nhật**, chọn Stable hoặc Nightly, kiểm tra 
 
 Yêu cầu JDK 17, Android SDK/NDK `27.2.12479018`, Rust stable cùng hai target `aarch64-linux-android` và `armv7-linux-androideabi`, `cargo-ndk`, và Gradle 8.10.2. Xem `.github/workflows/build-apk.yml` để biết thứ tự build được CI sử dụng.
 
+## Báo cáo sự cố
+
+OpenMini có thể thu thập metadata về lần thoát bất thường trước đó trên Android 11+ và chỉ gửi lên GitHub sau khi người dùng bật đồng ý trong **Cài đặt → Chẩn đoán**. Xem [cấu hình và quyền riêng tư](docs/CRASH_REPORTING.md).
+
 ## Cấu hình API
 
 Mở **Settings** trong ứng dụng để nhập API key và cấu hình Gemini endpoint/model. Không commit API key, file cấu hình cá nhân, keystore hoặc secret vào repository.

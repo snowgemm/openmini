@@ -16,6 +16,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  crash-reporter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Worker syntax
+        run: node --check infra/cloudflare/crash-reporter/src/index.mjs
+      - name: Run Worker contract tests
+        run: node --test infra/cloudflare/crash-reporter/src/index.test.mjs
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
