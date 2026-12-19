@@ -403,7 +403,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .height(56.dp)
                             .liquidGlassSurface(
-                                config = settingsCardGlass(glass),
+                                config = glass,
                                 shape = RoundedCornerShape(20.dp),
                                 focusX = 0.34f,
                                 focusY = 0.28f,

@@ -294,7 +294,7 @@ fun ChatScreen(
                                         focusY = 0.08f,
                                         borderWidth = 0.75.dp
                                     )
-                                    .clickable {
+                                    .clickable(enabled = state.generation.apiKey.isNotBlank()) {
                                         inputText = suggestion.prompt
                                     },
                                 shape = RoundedCornerShape(18.dp),

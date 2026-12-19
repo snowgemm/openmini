@@ -336,8 +336,7 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
         val storedKey = keyStore.loadApiKey(keyId)
         if (!migrateLegacyCustom) return storedKey
         if (providerIdFor(baseUrl) != "custom") {
-            // A legacy custom key cannot be safely assigned to a future custom endpoint.
-            keyStore.saveApiKey("custom", "")
+            // Keep the legacy custom key until the active endpoint is known to be custom.
             return storedKey
         }
 
@@ -416,7 +415,10 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
             val importedBaseUrl = generationJson
                 .optString("base_url", current.generation.baseUrl)
                 .trim()
-            val parsedBaseUrl = URI(importedBaseUrl)
+            val parsedBaseUrl = runCatching { URI(importedBaseUrl) }
+                .getOrElse {
+                    throw IllegalArgumentException("API Base URL phải là HTTPS hợp lệ.")
+                }
             require(parsedBaseUrl.scheme.equals("https", ignoreCase = true) &&
                 !parsedBaseUrl.host.isNullOrBlank() &&
                 parsedBaseUrl.rawUserInfo == null &&
