@@ -62,9 +62,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         lifecycleScope.launch(Dispatchers.IO) {
-            val diagnostics = CrashDiagnosticsRepository(applicationContext)
-            diagnostics.collectPreviousExits()
-            CrashReportUploader(diagnostics).uploadPending()
+            runCatching {
+                val diagnostics = CrashDiagnosticsRepository(applicationContext)
+                diagnostics.collectPreviousExits()
+                CrashReportUploader(diagnostics).uploadPending()
+            }
         }
         setContent {
             OpenMiniApp(window = window)
