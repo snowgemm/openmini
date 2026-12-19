@@ -33,13 +33,13 @@ jobs:
 
       - name: Install Android CLI
         run: |
-          mkdir -p /etc/apt/keyrings
+          sudo mkdir -p /etc/apt/keyrings
           curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
-            | gpg --dearmor -o /etc/apt/keyrings/google-android-cli.gpg
+            | sudo gpg --dearmor -o /etc/apt/keyrings/google-android-cli.gpg
           echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-android-cli.gpg] http://dl.google.com/android/cli/latest/debian/ stable main" \
-            | tee /etc/apt/sources.list.d/google-android-cli.list
-          apt-get update
-          apt-get install -y android-cli
+            | sudo tee /etc/apt/sources.list.d/google-android-cli.list
+          sudo apt-get update
+          sudo apt-get install -y android-cli
           android --version
 
       - name: Install Android SDK platform, build-tools and NDK
