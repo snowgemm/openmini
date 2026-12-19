@@ -155,12 +155,20 @@ jobs:
       - name: Run Android unit tests
         if: github.event_name != 'pull_request'
         working-directory: android
+        env:
+          OPENMINI_STORE_PASSWORD: ${{ secrets.OPENMINI_STORE_PASSWORD }}
+          OPENMINI_KEY_ALIAS: ${{ secrets.OPENMINI_KEY_ALIAS }}
+          OPENMINI_KEY_PASSWORD: ${{ secrets.OPENMINI_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:testReleaseUnitTest             -PopenminiVersionName="${{ steps.release.outputs.version_name }}"             -PopenminiVersionCode="${{ steps.release.outputs.version_code }}"
 
       - name: Build signed ABI-specific Release APKs
         if: github.event_name != 'pull_request'
         working-directory: android
+        env:
+          OPENMINI_STORE_PASSWORD: ${{ secrets.OPENMINI_STORE_PASSWORD }}
+          OPENMINI_KEY_ALIAS: ${{ secrets.OPENMINI_KEY_ALIAS }}
+          OPENMINI_KEY_PASSWORD: ${{ secrets.OPENMINI_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleRelease --stacktrace             -PopenminiVersionName="${{ steps.release.outputs.version_name }}"             -PopenminiVersionCode="${{ steps.release.outputs.version_code }}"
 
