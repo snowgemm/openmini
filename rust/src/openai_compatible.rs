@@ -227,7 +227,8 @@ fn append_safe_reasoning_summary(
         if !full_summary.is_empty()
             && !full_summary.ends_with(' ')
             && !full_summary.ends_with('\n')
-            && !full_summary.ends_with('\t') {
+            && !full_summary.ends_with('\t')
+        {
             full_summary.push(' ');
         }
         full_summary.push_str(&bounded);
@@ -709,10 +710,14 @@ mod tests {
             &mut pending_content,
             &mut full_summary,
             &callback,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(full_summary, "Compared the available options.");
-        assert_eq!(*callback.summary.lock().unwrap(), "Compared the available options.");
+        assert_eq!(
+            *callback.summary.lock().unwrap(),
+            "Compared the available options."
+        );
         assert_eq!(visible_text, "The answer.");
         assert_eq!(*callback.text.lock().unwrap(), "The answer.");
     }
