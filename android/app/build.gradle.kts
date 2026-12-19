@@ -15,9 +15,6 @@ android {
         versionCode = providers.gradleProperty("openminiVersionCode").orNull?.toIntOrNull() ?: 2
         versionName = providers.gradleProperty("openminiVersionName").orElse("0.2.0").get()
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     splits {
