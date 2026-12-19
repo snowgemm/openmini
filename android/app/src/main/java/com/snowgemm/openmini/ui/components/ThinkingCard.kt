@@ -1,6 +1,12 @@
 package com.snowgemm.openmini.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateInt
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -30,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,11 +56,38 @@ fun ThinkingCard(
     appearance: ChatAppearanceConfig = ChatAppearanceConfig(),
     modifier: Modifier = Modifier
 ) {
-    if (thoughtText.isBlank()) return
+    if (thoughtText.isBlank() && !isLive) return
 
     var expanded by rememberSaveable(appearance.thinkingDisplayMode) {
         mutableStateOf(isLive || appearance.thinkingDisplayMode == ThinkingDisplayMode.EXPANDED)
     }
+    val motion = rememberInfiniteTransition(label = "thinking_activity")
+    val dotCount by motion.animateInt(
+        initialValue = 0,
+        targetValue = 3,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_200),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "thinking_dots"
+    )
+    val pulse by motion.animateFloat(
+        initialValue = 0.58f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "thinking_pulse"
+    )
+    val rotation by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_200)
+        ),
+        label = "thinking_rotation"
+    )
     val shape = RoundedCornerShape(16.dp)
     val styledSurface = when (appearance.thinkingStyle) {
         ThinkingCardStyle.CARD -> Modifier.liquidGlassSurface(
@@ -93,14 +127,20 @@ fun ThinkingCard(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier
+                    .size(17.dp)
+                    .graphicsLayer {
+                        rotationZ = if (isLive && !appearance.reduceMotion) rotation else 0f
+                        alpha = if (isLive && !appearance.reduceMotion) pulse else 1f
+                    }
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = when (thoughtText) {
-                    "thinking" -> "Đang tạo tóm tắt Thinking..."
-                    "answering" -> "Đang tạo câu trả lời..."
-                    else -> if (isLive) "Tóm tắt cách tiếp cận · đang xử lý" else "Tóm tắt cách tiếp cận"
+                    "thinking" -> "Đang suy nghĩ" + if (isLive && !appearance.reduceMotion) ".".repeat(dotCount) else if (isLive) "..." else " hoàn tất"
+                    "answering" -> "Đang tạo câu trả lời" + if (isLive && !appearance.reduceMotion) ".".repeat(dotCount) else if (isLive) "..." else ""
+                    "" -> "Đang suy nghĩ" + if (isLive && !appearance.reduceMotion) ".".repeat(dotCount) else if (isLive) "..." else ""
+                    else -> if (isLive) "Đang xử lý" + if (appearance.reduceMotion) "..." else ".".repeat(dotCount) else "Tóm tắt cách tiếp cận"
                 },
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = if (appearance.thinkingStyle == ThinkingCardStyle.TERMINAL) {
@@ -132,6 +172,7 @@ fun ThinkingCard(
                     text = when (thoughtText) {
                         "thinking" -> "OpenMini đang chờ model tạo phần giải thích ngắn dành cho người dùng. Nội dung này không phải suy luận nội bộ."
                         "answering" -> "Model đã bắt đầu tạo câu trả lời. Phần giải thích ngắn sẽ xuất hiện nếu model gửi đúng định dạng."
+                        "" -> "Đang xử lý yêu cầu. Nội dung tóm tắt sẽ xuất hiện tại đây nếu model hỗ trợ."
                         else -> thoughtText
                     },
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
