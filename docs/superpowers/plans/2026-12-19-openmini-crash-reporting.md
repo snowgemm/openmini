@@ -117,6 +117,6 @@
 
 ## Deployment blockers to close after code review
 
-- This Cloudflare account currently has no workers.dev subdomain. Create one before deployment.
+- The `workers.dev` subdomain `openmini-crash` is already active; deploy the Worker before enabling client uploads.
 - No GitHub Fine-grained PAT is available to this Worker yet. The repository owner must create a token scoped to snowgemm/openmini with Issues read/write and add it to the Worker as secret GITHUB_TOKEN. Never paste it into the repository or APK.
-- The account's existing Worker list is empty.
+- The Worker must be deployed as `openmini-crash`; verify its route before enabling uploads.
