@@ -1,7 +1,5 @@
 package com.snowgemm.openmini.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
+import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 
 private data class ProviderOption(
     val label: String,
@@ -189,8 +188,16 @@ fun ModelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                    .liquidGlassSurface(
+                        config = state.glass.copy(
+                            tintAlpha = state.glass.tintAlpha * 0.58f,
+                            rimGlow = state.glass.rimGlow * 0.68f
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        focusX = 0.12f,
+                        focusY = 0.06f,
+                        borderWidth = 1.dp
+                    )
                     .padding(horizontal = 12.dp)
             ) {
                 PROVIDER_OPTIONS.forEachIndexed { index, provider ->

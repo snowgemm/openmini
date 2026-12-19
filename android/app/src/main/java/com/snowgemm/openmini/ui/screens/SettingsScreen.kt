@@ -48,9 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.net.URI
 import com.snowgemm.openmini.core.ThinkingLevel
 import com.snowgemm.openmini.core.ThinkingMode
 import com.snowgemm.openmini.ui.glass.AppSurfaceStyle
+import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
 import com.snowgemm.openmini.ui.glass.LiquidGlassMode
 import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.ChatFontPreset
@@ -70,6 +72,19 @@ private val ACCENT_SWATCHES = listOf(
     0xFF22D3EE
 )
 
+private fun settingsCardGlass(glass: LiquidGlassConfig): LiquidGlassConfig = glass.copy(
+    tintAlpha = glass.tintAlpha * 0.58f,
+    rimGlow = glass.rimGlow * 0.68f
+)
+
+private fun isProviderEndpoint(baseUrl: String, host: String): Boolean = runCatching {
+    val uri = URI(baseUrl.trim())
+    uri.scheme.equals("https", ignoreCase = true) &&
+        uri.host.equals(host, ignoreCase = true) &&
+        (uri.port == -1 || uri.port == 443) &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+}.getOrDefault(false)
+
 @Composable
 fun SettingsScreen(
     state: OpenMiniUiState,
@@ -79,8 +94,11 @@ fun SettingsScreen(
     val generation = state.generation
     val glass = state.glass
     val appearance = state.appearance
-    val isGeminiProvider = generation.baseUrl.contains("generativelanguage.googleapis.com")
-    val isOpenRouterProvider = generation.baseUrl.contains("openrouter.ai")
+    val isGeminiProvider = isProviderEndpoint(
+        generation.baseUrl,
+        "generativelanguage.googleapis.com"
+    )
+    val isOpenRouterProvider = isProviderEndpoint(generation.baseUrl, "openrouter.ai")
     var selectedSection by rememberSaveable { mutableIntStateOf(0) }
     var jsonPreview by remember { mutableStateOf<String?>(null) }
     var backupMessage by remember { mutableStateOf<String?>(null) }
@@ -161,7 +179,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (selectedSection) {
-                0 -> SettingsCard(title = "Thinking & công cụ") {
+                0 -> SettingsCard(title = "Thinking & công cụ", glass = glass) {
                     if (isGeminiProvider || isOpenRouterProvider) {
                         Text(
                             text = if (isOpenRouterProvider) {
@@ -297,7 +315,7 @@ fun SettingsScreen(
                     }
                 }
 
-                1 -> SettingsCard(title = "Tham số sinh") {
+                1 -> SettingsCard(title = "Tham số sinh", glass = glass) {
                     OutlinedTextField(
                         value = generation.systemInstruction,
                         onValueChange = { value ->
@@ -370,7 +388,7 @@ fun SettingsScreen(
                     )
                 }
 
-                2 -> SettingsCard(title = "Giao diện & hiệu ứng kính") {
+                2 -> SettingsCard(title = "Giao diện & hiệu ứng kính", glass = glass) {
                     if (!glass.agslSupported) {
                         Text(
                             text = "Thiết bị này dùng lớp kính mờ dự phòng vì AGSL yêu cầu Android 13 trở lên.",
@@ -385,7 +403,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .height(56.dp)
                             .liquidGlassSurface(
-                                config = glass,
+                                config = settingsCardGlass(glass),
                                 shape = RoundedCornerShape(20.dp),
                                 focusX = 0.34f,
                                 focusY = 0.28f,
@@ -588,7 +606,7 @@ fun SettingsScreen(
                     )
                 }
 
-                3 -> SettingsCard(title = "Kiểu chữ") {
+                3 -> SettingsCard(title = "Kiểu chữ", glass = glass) {
                     Text("Font nội dung", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -627,7 +645,7 @@ fun SettingsScreen(
                     )
                 }
 
-                else -> SettingsCard(title = "Sao lưu & khôi phục") {
+                else -> SettingsCard(title = "Sao lưu & khôi phục", glass = glass) {
                     Text(
                         text = "Xuất hoặc nhập theme, bố cục chat, Thinking và tham số sinh. API key và nội dung hội thoại không được đưa vào file.",
                         style = MaterialTheme.typography.bodySmall,
@@ -695,17 +713,18 @@ fun SettingsScreen(
 @Composable
 private fun SettingsCard(
     title: String,
+    glass: LiquidGlassConfig,
     content: @Composable () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
-                shape = RoundedCornerShape(20.dp)
+            .liquidGlassSurface(
+                config = settingsCardGlass(glass),
+                shape = RoundedCornerShape(20.dp),
+                focusX = 0.12f,
+                focusY = 0.06f,
+                borderWidth = 1.dp
             )
             .padding(16.dp)
     ) {

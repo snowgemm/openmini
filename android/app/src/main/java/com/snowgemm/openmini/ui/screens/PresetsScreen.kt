@@ -1,7 +1,5 @@
 package com.snowgemm.openmini.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,13 +37,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.snowgemm.openmini.core.Preset
 import com.snowgemm.openmini.core.ThinkingMode
+import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
+import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
 
@@ -187,6 +186,7 @@ fun PresetsScreen(
                 items(filteredPresets, key = { it.id }) { preset ->
                     PresetItem(
                         preset = preset,
+                        glass = state.glass,
                         onApply = {
                             viewModel.applyPreset(preset)
                             onApplied()
@@ -263,6 +263,7 @@ fun PresetsScreen(
 @Composable
 private fun PresetItem(
     preset: Preset,
+    glass: LiquidGlassConfig,
     onApply: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -276,12 +277,15 @@ private fun PresetItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(18.dp)
+            .liquidGlassSurface(
+                config = glass.copy(
+                    tintAlpha = glass.tintAlpha * 0.58f,
+                    rimGlow = glass.rimGlow * 0.68f
+                ),
+                shape = RoundedCornerShape(18.dp),
+                focusX = 0.12f,
+                focusY = 0.06f,
+                borderWidth = 1.dp
             )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
