@@ -113,7 +113,9 @@ private fun looksLikeUnfencedCode(lines: List<String>): Boolean {
 
 private fun parseMarkdown(source: String): List<MarkdownBlock> {
     val cleanedSource = stripProtocolTags(source)
-    val lines = cleanedSource.replace("\\r\\n", "\\n").replace('\\r', '\\n').split('\\n')
+    val lines: List<String> = cleanedSource.lineSequence()
+        .map { line -> line.removeSuffix(13.toChar().toString()) }
+        .toList()
     val blocks = mutableListOf<MarkdownBlock>()
     var index = 0
 
