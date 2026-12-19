@@ -22,8 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -68,6 +70,13 @@ import com.snowgemm.openmini.ui.components.MessageBubble
 import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
+
+private data class StarterPrompt(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val prompt: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,59 +204,139 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(62.dp)
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.size(68.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.height(22.dp))
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = "OPENMINI  ·  ${state.generation.model}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Bạn muốn làm gì hôm nay?",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (state.generation.apiKey.isBlank()) {
-                            "Thêm API key trong Cài đặt để bắt đầu trò chuyện."
+                            "Thêm API key trong Cài đặt để bắt đầu trò chuyện"
                         } else {
-                            "Hỏi bất kỳ điều gì. OpenMini sẽ giúp bạn tìm câu trả lời."
+                            "Bắt đầu với một gợi ý hoặc nhập câu hỏi của bạn bên dưới."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
                     )
                     Spacer(Modifier.height(22.dp))
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         listOf(
-                            "Giải thích một khái niệm khó",
-                            "Lên ý tưởng cho dự án",
-                            "Rà soát và cải thiện đoạn code"
-                        ).forEach { suggestion ->
-                            AssistChip(
-                                onClick = { inputText = suggestion },
-                                label = { Text(suggestion, maxLines = 1) },
-                                modifier = Modifier.fillMaxWidth()
+                            StarterPrompt(
+                                Icons.Rounded.AutoAwesome,
+                                "Giải thích điều khó",
+                                "Tìm hiểu một khái niệm mới",
+                                "Giải thích giúp mình một khái niệm khó hiểu"
+                            ),
+                            StarterPrompt(
+                                Icons.Rounded.Edit,
+                                "Lên ý tưởng",
+                                "Khơi gợi hướng đi cho dự án",
+                                "Giúp mình lên ý tưởng cho một dự án"
+                            ),
+                            StarterPrompt(
+                                Icons.Rounded.Search,
+                                "Cải thiện đoạn code",
+                                "Rà soát và đề xuất cách sửa",
+                                "Rà soát và đề xuất cách cải thiện đoạn code này:"
                             )
+                        ).forEach { suggestion ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liquidGlassSurface(
+                                        config = state.glass.copy(
+                                            tintAlpha = state.glass.tintAlpha * 0.44f,
+                                            rimGlow = state.glass.rimGlow * 0.72f
+                                        ),
+                                        shape = RoundedCornerShape(18.dp),
+                                        focusX = 0.14f,
+                                        focusY = 0.08f,
+                                        borderWidth = 0.75.dp
+                                    )
+                                    .clickable(enabled = state.generation.apiKey.isNotBlank()) {
+                                        inputText = suggestion.prompt
+                                    },
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.Transparent,
+                                tonalElevation = 0.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(38.dp),
+                                        shape = RoundedCornerShape(13.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = suggestion.icon,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = suggestion.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = suggestion.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -306,7 +395,7 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 8.dp)
                 .liquidGlassSurface(
-                    config = state.glass.copy(tintAlpha = (state.glass.tintAlpha * 0.9f).coerceAtLeast(0.12f)),
+                    config = state.glass.copy(tintAlpha = state.glass.tintAlpha * 0.9f),
                     shape = RoundedCornerShape(26.dp),
                     borderWidth = 1.dp
                 )

@@ -1,7 +1,6 @@
 package com.snowgemm.openmini.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,8 +34,7 @@ data class BottomTabItem(
 )
 
 /**
- * Compact navigation dock. It uses a restrained tonal surface instead of simulated
- * refraction; the glass shader remains reserved for surfaces that can render it correctly.
+ * Compact navigation dock rendered on the same glass surface as the chat composer.
  */
 @Composable
 fun LiquidBottomBar(
@@ -57,11 +55,15 @@ fun LiquidBottomBar(
             .padding(horizontal = 18.dp, vertical = 8.dp)
             .height(64.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.97f))
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                shape = shape
+            .liquidGlassSurface(
+                config = glassConfig.copy(
+                    tintAlpha = glassConfig.tintAlpha * 0.78f,
+                    rimGlow = (glassConfig.rimGlow * 1.18f).coerceAtMost(1f)
+                ),
+                shape = shape,
+                focusX = 0.18f,
+                focusY = 0.08f,
+                borderWidth = 1.dp
             )
             .padding(5.dp),
         verticalAlignment = Alignment.CenterVertically,

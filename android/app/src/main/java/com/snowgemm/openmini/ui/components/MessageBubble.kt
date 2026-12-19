@@ -1,7 +1,6 @@
 package com.snowgemm.openmini.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
+import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.ChatAppearanceConfig
 import com.snowgemm.openmini.ui.state.ChatLayoutMode
 
@@ -92,9 +92,16 @@ fun MessageBubble(
                     .then(
                         if (appearance.layout == ChatLayoutMode.BUBBLE) {
                             Modifier
-                                .clip(assistantShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), assistantShape)
+                                .liquidGlassSurface(
+                                    config = glassConfig.copy(
+                                        tintAlpha = glassConfig.tintAlpha * 0.58f,
+                                        rimGlow = glassConfig.rimGlow * 0.8f
+                                    ),
+                                    shape = assistantShape,
+                                    focusX = 0.18f,
+                                    focusY = 0.12f,
+                                    borderWidth = 1.dp
+                                )
                                 .padding(14.dp)
                         } else {
                             Modifier.padding(vertical = 8.dp)
