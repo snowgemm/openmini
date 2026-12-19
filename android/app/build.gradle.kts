@@ -49,6 +49,12 @@ android {
         }
         jniLibs {
             useLegacyPackaging = false
+            // Keep symbols for upstream native binaries that AGP cannot strip safely.
+            keepDebugSymbols += setOf(
+                "**/libandroidx.graphics.path.so",
+                "**/libjnidispatch.so",
+                "**/libopenmini_core.so"
+            )
         }
     }
 }
