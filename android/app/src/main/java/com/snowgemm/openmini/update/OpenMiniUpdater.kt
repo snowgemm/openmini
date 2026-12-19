@@ -10,39 +10,45 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
-enum class UpdateChannel(val wireValue: String, val label: String) {
-    STABLE("stable", "Stable"),
-    NIGHTLY("nightly", "Nightly")
+enum class UpdateChannel(val tag: String, val wireValue: String, val label: String) {
+    NIGHTLY("nightly", "nightly", "Nightly"),
+    STABLE("stable", "stable", "Stable")
 }
 
 data class UpdateManifest(
-    val packageName: String,
+    val channel: UpdateChannel,
     val versionName: String,
     val versionCode: Long,
-    val channel: UpdateChannel,
-    val minSdk: Int,
+    val commit: String,
+    val abi: String,
     val apkAssetName: String,
-    val sha256: String
+    val sha256: String,
+    val sizeBytes: Long,
+    val downloadUrl: String
 )
 
 data class UpdateAvailable(
     val tagName: String,
     val manifest: UpdateManifest,
     val releaseNotes: String,
-    val downloadUrl: String,
-    val assetSize: Long
+    val releasePageUrl: String
 )
 
 data class UpdateUiState(
@@ -68,23 +74,21 @@ class OpenMiniUpdater(context: Context) {
 
     val installedVersionCode: Long
         get() = runCatching {
-            packageManager.getPackageInfo(appContext.packageName, 0).versionCode.toLong()
+            val info = packageManager.getPackageInfo(appContext.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
         }.getOrDefault(0L)
 
     suspend fun checkForUpdates(channel: UpdateChannel) {
-        _state.value = UpdateUiState(
-            isChecking = true,
-            message = "Đang kiểm tra bản cập nhật ${channel.label}…"
-        )
+        _state.value = UpdateUiState(isChecking = true, message = "Đang kiểm tra bản cập nhật ${channel.label}…")
         try {
             val result = withContext(Dispatchers.IO) { findUpdate(channel) }
             _state.value = UpdateUiState(
                 available = result,
-                message = if (result == null) {
-                    "Bạn đang dùng phiên bản mới nhất của kênh ${channel.label}, hoặc chưa có release phù hợp."
-                } else {
-                    "Có phiên bản ${result.manifest.versionName} mới."
-                }
+                message = if (result == null) "Bạn đang dùng phiên bản mới nhất của kênh ${channel.label}."
+                else "Có OpenMini ${result.manifest.versionName} mới."
             )
         } catch (error: Exception) {
             _state.value = UpdateUiState(
@@ -95,274 +99,282 @@ class OpenMiniUpdater(context: Context) {
     }
 
     private fun findUpdate(channel: UpdateChannel): UpdateAvailable? {
-        val releases = JSONArray(
-            readHttpsText("https://api.github.com/repos/snowgemm/openmini/releases?per_page=50")
-        )
-        for (index in 0 until releases.length()) {
-            val release = releases.optJSONObject(index) ?: continue
-            if (release.optBoolean("draft", false)) continue
-            val prerelease = release.optBoolean("prerelease", false)
-            if (channel == UpdateChannel.STABLE && prerelease) continue
-            if (channel == UpdateChannel.NIGHTLY && !prerelease) continue
+        val release = JSONObject(readHttpsText(
+            "https://api.github.com/repos/snowgemm/openmini/releases/tags/${channel.tag}"
+        ))
+        if (release.optString("tag_name") != channel.tag ||
+            release.optBoolean("draft", true) ||
+            release.optBoolean("prerelease") != (channel == UpdateChannel.NIGHTLY)
+        ) throw IOException("GitHub trả về release không đúng kênh cập nhật.")
 
-            val assets = release.optJSONArray("assets") ?: continue
-            var metadataUrl: String? = null
-            val assetUrls = mutableMapOf<String, Pair<String, Long>>()
-            for (assetIndex in 0 until assets.length()) {
-                val asset = assets.optJSONObject(assetIndex) ?: continue
-                val name = asset.optString("name")
-                val url = asset.optString("browser_download_url")
-                if (name.isBlank() || !url.startsWith("https://github.com/")) continue
-                assetUrls[name] = url to asset.optLong("size", 0L)
-                if (name == UPDATE_MANIFEST_NAME) metadataUrl = url
-            }
-            val manifestUrl = metadataUrl ?: continue
-            val json = JSONObject(readHttpsText(manifestUrl))
-            val manifestChannel = runCatching {
-                UpdateChannel.valueOf(json.optString("channel").uppercase())
-            }.getOrNull() ?: continue
-            if (manifestChannel != channel) continue
+        val releasePage = release.optString("html_url")
+        UpdateEndpointPolicy.requireReleasePage(releasePage, channel.tag)
+        val assets = release.optJSONArray("assets") ?: throw IOException("Release chưa có danh sách tệp.")
+        val manifestUrl = (0 until assets.length())
+            .map { assets.getJSONObject(it) }
+            .firstOrNull { it.optString("name") == UPDATE_MANIFEST_NAME }
+            ?.optString("browser_download_url")?.takeIf(String::isNotBlank)
+            ?: throw IOException("Release ${channel.label} chưa công bố update manifest.")
+        UpdateEndpointPolicy.requireReleaseAsset(manifestUrl, channel.tag, UPDATE_MANIFEST_NAME)
 
-            val manifest = UpdateManifest(
-                packageName = json.optString("packageName"),
-                versionName = json.optString("versionName"),
-                versionCode = json.optLong("versionCode", 0L),
-                channel = manifestChannel,
-                minSdk = json.optInt("minSdk", 26),
-                apkAssetName = json.optString("apkAsset"),
-                sha256 = json.optString("sha256").lowercase()
-            )
-            if (manifest.packageName != appContext.packageName) continue
-            if (manifest.versionCode <= installedVersionCode) continue
-            if (manifest.minSdk > Build.VERSION.SDK_INT) continue
-            if (!manifest.sha256.matches(Regex("^[a-f0-9]{64}$"))) continue
-            val apkAsset = assetUrls[manifest.apkAssetName] ?: continue
-            return UpdateAvailable(
-                tagName = release.optString("tag_name"),
-                manifest = manifest,
-                releaseNotes = release.optString("body").take(MAX_RELEASE_NOTES_LENGTH),
-                downloadUrl = apkAsset.first,
-                assetSize = apkAsset.second
-            )
+        val json = JSONObject(readHttpsText(manifestUrl))
+        if (json.optInt("schemaVersion") != 1 || json.optString("channel") != channel.wireValue) {
+            throw IOException("Update manifest không hợp lệ hoặc thuộc kênh khác.")
         }
-        return null
+        if (json.optString("packageName") != appContext.packageName) {
+            throw IOException("Update manifest không thuộc ứng dụng OpenMini.")
+        }
+        val minSdk = json.optInt("minSdk", Int.MAX_VALUE)
+        if (minSdk > Build.VERSION.SDK_INT) {
+            throw IOException("Bản cập nhật yêu cầu Android API $minSdk trở lên.")
+        }
+        val versionName = json.optString("versionName")
+        val versionCode = json.optLong("versionCode", -1L)
+        val commit = json.optString("commit")
+        if (!versionName.matches(VERSION_NAME_PATTERN) ||
+            versionCode !in 1L..Int.MAX_VALUE.toLong() ||
+            !commit.matches(COMMIT_PATTERN)
+        ) throw IOException("Thông tin phiên bản trong manifest không hợp lệ.")
+        if (versionCode <= installedVersionCode) return null
+
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
+            ?: throw IOException("Thiết bị chưa được hỗ trợ bởi bản OpenMini này.")
+        val asset = json.optJSONObject("assets")?.optJSONObject(abi)
+            ?: throw IOException("Không có APK dành cho kiến trúc $abi.")
+        val expectedName = "OpenMini-${channel.label}-$abi.apk"
+        val fileName = asset.optString("file")
+        val sha256 = asset.optString("sha256").lowercase(Locale.ROOT)
+        val sizeBytes = asset.optLong("sizeBytes", -1L)
+        val downloadUrl = asset.optString("url")
+        UpdateEndpointPolicy.requireReleaseAsset(downloadUrl, channel.tag, expectedName)
+        if (fileName != expectedName || !sha256.matches(SHA256_PATTERN) ||
+            sizeBytes !in 1L..MAX_APK_SIZE_BYTES
+        ) throw IOException("Thông tin APK trong manifest không hợp lệ.")
+
+        return UpdateAvailable(
+            tagName = channel.tag,
+            manifest = UpdateManifest(
+                channel, versionName, versionCode, commit, abi, fileName, sha256, sizeBytes, downloadUrl
+            ),
+            releaseNotes = release.optString("body").take(MAX_RELEASE_NOTES_LENGTH),
+            releasePageUrl = releasePage
+        )
     }
 
     suspend fun downloadUpdate() {
         val update = _state.value.available ?: return
         _state.update {
-            it.copy(
-                isDownloading = true,
-                downloadProgress = 0f,
-                downloadedApkPath = null,
-                error = null,
-                message = "Đang tải OpenMini ${update.manifest.versionName}…"
-            )
+            it.copy(isDownloading = true, downloadProgress = 0f, downloadedApkPath = null,
+                error = null, message = "Đang tải OpenMini ${update.manifest.versionName}…")
         }
         try {
-            val file = withContext(Dispatchers.IO) { downloadAndVerify(update) }
+            val file = withContext(Dispatchers.IO) {
+                downloadAndVerify(update) { done, total ->
+                    _state.update { state ->
+                        state.copy(downloadProgress = (done.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
             _state.update {
-                it.copy(
-                    isDownloading = false,
-                    downloadProgress = 1f,
-                    downloadedApkPath = file.absolutePath,
-                    message = "Tải xong. APK đã được kiểm tra SHA-256."
-                )
+                it.copy(isDownloading = false, downloadProgress = 1f,
+                    downloadedApkPath = file.absolutePath, message = "Đã tải và xác minh APK thành công.")
             }
         } catch (error: Exception) {
             _state.update {
-                it.copy(
-                    isDownloading = false,
-                    error = error.message ?: "Tải cập nhật thất bại.",
-                    message = "Không thể tải bản cập nhật."
-                )
+                it.copy(isDownloading = false, error = error.message ?: "Tải cập nhật thất bại.",
+                    message = "Không thể tải bản cập nhật.")
             }
         }
     }
 
-    private fun downloadAndVerify(update: UpdateAvailable): File {
-        val connection = openConnection(update.downloadUrl)
-        val outputDirectory = File(appContext.cacheDir, "updates").apply { mkdirs() }
-        val target = File(outputDirectory, "OpenMini-${update.manifest.versionCode}.apk")
-        val partial = File(outputDirectory, "${target.name}.part")
+    private suspend fun downloadAndVerify(
+        update: UpdateAvailable,
+        onProgress: suspend (Long, Long) -> Unit
+    ): File {
+        val manifest = update.manifest
+        val expectedName = "OpenMini-${manifest.channel.label}-${manifest.abi}.apk"
+        if (manifest.apkAssetName != expectedName ||
+            manifest.sizeBytes !in 1L..MAX_APK_SIZE_BYTES ||
+            !manifest.sha256.matches(SHA256_PATTERN)
+        ) throw IOException("Metadata tải xuống không hợp lệ.")
+        UpdateEndpointPolicy.requireReleaseAsset(manifest.downloadUrl, manifest.channel.tag, expectedName)
+
+        val directory = File(appContext.cacheDir, UPDATE_CACHE_DIRECTORY)
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Không thể chuẩn bị thư mục cập nhật.")
+        val destination = File(directory, manifest.apkAssetName)
+        val partial = File(directory, "${manifest.apkAssetName}.part")
+        val connection = openConnection(manifest.downloadUrl)
         try {
-            connection.connect()
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "GitHub trả về HTTP ${connection.responseCode} khi tải APK."
+            val contentLength = connection.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            if (contentLength > 0L && contentLength != manifest.sizeBytes) {
+                throw IOException("Kích thước APK không khớp manifest.")
             }
-            require(isAllowedAssetHost(connection.url.host)) {
-                "Máy chủ tải xuống sau chuyển hướng không hợp lệ."
-            }
-            val contentLength = connection.contentLengthLong
-            require(contentLength in 1..MAX_APK_SIZE_BYTES) {
-                "Kích thước APK không hợp lệ hoặc vượt quá giới hạn 250 MB."
-            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copied = 0L
+            var lastProgressAt = 0L
             connection.inputStream.use { input ->
-                partial.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var total = 0L
+                FileOutputStream(partial, false).use { output ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
-                        total += count
-                        require(total <= MAX_APK_SIZE_BYTES) { "APK vượt quá giới hạn 250 MB." }
+                        if (count == 0) continue
+                        if (count.toLong() > manifest.sizeBytes - copied) {
+                            throw IOException("APK tải xuống vượt quá kích thước đã khai báo.")
+                        }
+                        digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
-                        _state.update {
-                            it.copy(downloadProgress = (total.toFloat() / contentLength).coerceIn(0f, 1f))
+                        copied += count
+                        val now = System.currentTimeMillis()
+                        if (now - lastProgressAt >= PROGRESS_INTERVAL_MS || copied == manifest.sizeBytes) {
+                            lastProgressAt = now
+                            onProgress(copied, manifest.sizeBytes)
                         }
                     }
-                    require(total == contentLength) { "Tệp APK tải về không đầy đủ." }
+                    output.fd.sync()
                 }
             }
-            val actualDigest = sha256(partial)
-            require(MessageDigest.isEqual(
-                actualDigest.toByteArray(Charsets.US_ASCII),
-                update.manifest.sha256.toByteArray(Charsets.US_ASCII)
-            )) {
-                "SHA-256 không khớp. APK tải về đã bị thay đổi hoặc bị lỗi."
+            if (copied != manifest.sizeBytes) throw IOException("APK tải xuống chưa hoàn chỉnh.")
+            if (!digest.digest().toHex().equals(manifest.sha256, ignoreCase = true)) {
+                throw IOException("SHA-256 không khớp. APK đã bị thay đổi hoặc bị lỗi.")
             }
-            if (target.exists()) target.delete()
-            check(partial.renameTo(target)) { "Không thể lưu APK đã tải." }
-            return target
-        } catch (error: Exception) {
+            if (destination.exists() && !destination.delete()) throw IOException("Không thể thay APK cập nhật cũ.")
+            if (!partial.renameTo(destination)) {
+                partial.copyTo(destination, overwrite = true)
+                if (!partial.delete()) {
+                    destination.delete()
+                    throw IOException("Không thể hoàn tất lưu APK.")
+                }
+            }
+            return destination
+        } catch (failure: Exception) {
             partial.delete()
-            throw error
+            throw failure
         } finally {
             connection.disconnect()
         }
     }
 
     fun installDownloadedUpdate(): String {
-        val current = _state.value
-        val update = current.available ?: return "Không tìm thấy thông tin bản cập nhật."
-        val apk = current.downloadedApkPath?.let(::File)
+        val update = _state.value.available ?: return "Không tìm thấy thông tin bản cập nhật."
+        val apk = _state.value.downloadedApkPath?.let(::File)
             ?: return "Bạn cần tải APK trước khi cài đặt."
-        if (!apk.isFile) return "Không tìm thấy APK đã tải. Hãy tải lại bản cập nhật."
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()
-        ) {
-            val settingsIntent = Intent(
+        if (!apk.isFile) return "Không tìm thấy APK đã tải. Hãy tải lại."
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            appContext.startActivity(Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${appContext.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            appContext.startActivity(settingsIntent)
-            return "Hãy cho phép OpenMini cài ứng dụng từ nguồn này, quay lại đây và nhấn Cài đặt."
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return "Hãy cho phép OpenMini cài ứng dụng từ nguồn này, sau đó quay lại và nhấn Cài đặt."
         }
-
         verifyApkIdentity(apk, update.manifest)
-        val uri = FileProvider.getUriForFile(
-            appContext,
-            "${appContext.packageName}.fileprovider",
-            apk
-        )
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+        val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", apk)
+        appContext.startActivity(Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, APK_MIME_TYPE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             clipData = ClipData.newUri(appContext.contentResolver, "OpenMini update", uri)
-        }
-        appContext.startActivity(installIntent)
-        return "Đã mở trình cài đặt Android. Xác nhận cài đặt để hoàn tất cập nhật."
+        })
+        return "Đã mở Android Installer. Xác nhận cài đặt để hoàn tất."
     }
 
     @Suppress("DEPRECATION")
     private fun verifyApkIdentity(apk: File, manifest: UpdateManifest) {
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            PackageManager.GET_SIGNATURES
-        }
+        } else PackageManager.GET_SIGNATURES
         val installed = packageManager.getPackageInfo(appContext.packageName, flags)
         val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
             ?: error("APK không hợp lệ hoặc không thể đọc.")
-        require(archive.packageName == manifest.packageName &&
-            archive.packageName == appContext.packageName
-        ) {
-            "Package name trong APK không khớp với OpenMini."
-        }
-        require(archive.versionCode.toLong() == manifest.versionCode) {
-            "Version code trong APK không khớp với manifest cập nhật."
-        }
-        val installedSigners = signerDigests(installed)
-        val downloadedSigners = signerDigests(archive)
-        require(installedSigners.isNotEmpty() && installedSigners == downloadedSigners) {
-            "Chữ ký APK không khớp với ứng dụng đang cài. Bản cài đầu tiên cần dùng APK Release đã ký đúng khóa."
-        }
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode
+            else archive.versionCode.toLong()
+        require(archive.packageName == appContext.packageName &&
+            archive.packageName == "com.snowgemm.openmini" &&
+            archiveCode == manifest.versionCode
+        ) { "Package name hoặc version code trong APK không khớp manifest." }
+        require(signerDigests(installed).isNotEmpty() &&
+            signerDigests(installed) == signerDigests(archive)
+        ) { "Chữ ký APK không khớp ứng dụng đang cài. Lần chuyển đầu tiên cần cài APK Release đúng khóa." }
     }
 
     @Suppress("DEPRECATION")
     private fun signerDigests(info: PackageInfo): Set<String> {
-        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners
-        } else {
-            info.signatures
-        } ?: return emptySet()
-        return signatures.map { signature -> sha256(signature.toByteArray()) }.toSet()
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.signingInfo?.apkContentsSigners
+            else info.signatures
+        return signatures?.mapTo(LinkedHashSet()) { sha256(it.toByteArray()) }.orEmpty()
     }
 
     private fun readHttpsText(address: String): String {
         val connection = openConnection(address)
         return try {
-            connection.connect()
-            require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                "GitHub API trả về HTTP ${connection.responseCode}."
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val output = StringBuilder()
+                val buffer = CharArray(8192)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    if (output.length + count > MAX_METADATA_CHARS) {
+                        throw IOException("Update metadata vượt giới hạn kích thước.")
+                    }
+                    output.append(buffer, 0, count)
+                }
+                output.toString()
             }
-            require(
-                connection.url.protocol == "https" &&
-                    (connection.url.host == "api.github.com" || isAllowedAssetHost(connection.url.host))
-            ) {
-                "Đích chuyển hướng không an toàn."
-            }
-            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun openConnection(address: String): HttpURLConnection {
-        val url = URL(address)
-        require(url.protocol == "https") { "Chỉ chấp nhận kết nối HTTPS." }
-        val host = url.host.lowercase()
-        require(host == "api.github.com" || host == "github.com" || isAllowedAssetHost(host)) {
-            "Máy chủ cập nhật không nằm trong danh sách cho phép."
-        }
-        return (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "OpenMini-Android-Updater")
-        }
-    }
-
-    private fun isAllowedAssetHost(host: String): Boolean =
-        host == "github.com" || host.endsWith(".githubusercontent.com")
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
+    private fun openConnection(rawUrl: String): HttpURLConnection {
+        var current = UpdateEndpointPolicy.requireTrustedHttps(rawUrl)
+        for (redirect in 0..MAX_REDIRECTS) {
+            val connection = (URL(current.toString()).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", "OpenMini-Android-Updater")
             }
+            val status = try { connection.responseCode } catch (error: Exception) {
+                connection.disconnect()
+                throw error
+            }
+            if (status in REDIRECT_STATUS_CODES) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (redirect == MAX_REDIRECTS) throw IOException("GitHub chuyển hướng quá nhiều lần.")
+                current = UpdateEndpointPolicy.resolveRedirect(current, location)
+                continue
+            }
+            if (status !in 200..299) {
+                connection.disconnect()
+                throw IOException("GitHub trả về HTTP $status.")
+            }
+            return connection
         }
-        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        throw IOException("GitHub chuyển hướng quá nhiều lần.")
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { byte -> "%02x".format(byte) }
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
     companion object {
-        const val UPDATE_MANIFEST_NAME = "openmini-update.json"
+        const val UPDATE_MANIFEST_NAME = "OpenMini-Update.json"
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
-        private const val CONNECT_TIMEOUT_MS = 20_000
+        private const val UPDATE_CACHE_DIRECTORY = "openmini-updates"
+        private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
-        private const val MAX_APK_SIZE_BYTES = 250L * 1024L * 1024L
-        private const val MAX_RELEASE_NOTES_LENGTH = 4_000
+        private const val MAX_APK_SIZE_BYTES = 256L * 1024L * 1024L
+        private const val MAX_METADATA_CHARS = 1_000_000
+        private const val MAX_RELEASE_NOTES_LENGTH = 64_000
+        private const val DOWNLOAD_BUFFER_SIZE = 64 * 1024
+        private const val PROGRESS_INTERVAL_MS = 150L
+        private const val MAX_REDIRECTS = 5
+        private val VERSION_NAME_PATTERN = Regex("^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
+        private val COMMIT_PATTERN = Regex("^[a-f0-9]{40}$")
+        private val SHA256_PATTERN = Regex("^[a-f0-9]{64}$")
+        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
     }
 }
