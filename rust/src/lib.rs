@@ -401,7 +401,7 @@ impl OpenMiniEngine {
                     if replace_previous_model {
                         self.storage.replace_trailing_model_message(
                             conversation_id,
-                            "",
+                            &out.full_thought,
                             &out.full_text,
                             &config.model,
                         )?;
@@ -409,7 +409,7 @@ impl OpenMiniEngine {
                         self.storage.insert_message(
                             conversation_id,
                             "model",
-                            "",
+                            &out.full_thought,
                             &out.full_text,
                             &config.model,
                         )?;
@@ -419,7 +419,7 @@ impl OpenMiniEngine {
                     callback.on_error("Đã dừng phản hồi (đã lưu phần đã nhận).".to_string());
                     Err(OpenMiniError::Cancelled)
                 } else {
-                    callback.on_complete(String::new(), out.full_text);
+                    callback.on_complete(out.full_thought, out.full_text);
                     Ok(())
                 }
             }

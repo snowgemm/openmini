@@ -283,7 +283,13 @@ fun ChatScreen(
                     item(key = "streaming_live") {
                         MessageBubble(
                             role = "model",
-                            thought = if (stream.isThinking) "thinking" else "",
+                            thought = stream.thought.ifBlank {
+                                when {
+                                    stream.isThinking -> "thinking"
+                                    stream.isStreaming -> "answering"
+                                    else -> ""
+                                }
+                            },
                             content = stream.text,
                             modelLabel = state.generation.model,
                             isStreaming = true,

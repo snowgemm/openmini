@@ -193,11 +193,54 @@ fn flush_filtered_content(
     }
 }
 
+fn append_safe_reasoning_summary(
+    delta: &Value,
+    full_summary: &mut String,
+    callback: &dyn StreamCallback,
+) {
+    let mut chunks = Vec::new();
+
+    if let Some(summary) = delta.get("reasoning_summary").and_then(Value::as_str) {
+        chunks.push(summary);
+    }
+    if let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) {
+        for detail in details {
+            let kind = detail.get("type").and_then(Value::as_str).unwrap_or("");
+            if kind == "reasoning.summary" || kind == "reasoning_summary" {
+                if let Some(summary) = detail.get("summary").and_then(Value::as_str) {
+                    chunks.push(summary);
+                }
+            }
+        }
+    }
+
+    for chunk in chunks {
+        let clean = chunk.trim();
+        if clean.is_empty() || full_summary.chars().count() >= 8_000 {
+            continue;
+        }
+        let remaining = 8_000usize.saturating_sub(full_summary.chars().count());
+        let bounded: String = clean.chars().take(remaining).collect();
+        if bounded.is_empty() {
+            continue;
+        }
+        if !full_summary.is_empty()
+            && !full_summary.ends_with(' ')
+            && !full_summary.ends_with('\n')
+            && !full_summary.ends_with('\t') {
+            full_summary.push(' ');
+        }
+        full_summary.push_str(&bounded);
+        callback.on_thought_delta(bounded);
+    }
+}
+
 fn dispatch_chunk(
     raw: &str,
     text: &mut String,
     inside_thought: &mut bool,
     pending_content: &mut String,
+    full_summary: &mut String,
     callback: &dyn StreamCallback,
 ) -> Result<(), OpenMiniError> {
     let raw = raw.trim();
@@ -220,6 +263,7 @@ fn dispatch_chunk(
     }
 
     if let Some(delta) = value.pointer("/choices/0/delta") {
+        append_safe_reasoning_summary(delta, full_summary, callback);
         let content = delta.get("content").and_then(Value::as_str).unwrap_or("");
         if !content.is_empty() {
             append_filtered_content(content, inside_thought, pending_content, text, callback);
@@ -235,8 +279,13 @@ fn dispatch_chunk(
             .get("completion_tokens")
             .and_then(Value::as_u64)
             .unwrap_or(0) as u32;
-        if prompt > 0 || completion > 0 {
-            callback.on_usage(prompt, 0, completion);
+        let reasoning = usage
+            .pointer("/completion_tokens_details/reasoning_tokens")
+            .or_else(|| usage.get("reasoning_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        if prompt > 0 || completion > 0 || reasoning > 0 {
+            callback.on_usage(prompt, reasoning, completion);
         }
     }
     Ok(())
@@ -375,6 +424,7 @@ pub async fn stream_chat_completions(
     }
 
     let mut text = String::new();
+    let mut full_summary = String::new();
     let mut inside_thought = false;
     let mut pending_content = String::new();
     let mut reader = ByteSseLineReader::new();
@@ -391,7 +441,7 @@ pub async fn stream_chat_completions(
                         callback,
                     );
                     return Ok(StreamOutcome {
-                        full_thought: String::new(),
+                        full_thought: full_summary.clone(),
                         full_text: text,
                         cancelled: true,
                     });
@@ -409,6 +459,7 @@ pub async fn stream_chat_completions(
                                 &mut text,
                                 &mut inside_thought,
                                 &mut pending_content,
+                                &mut full_summary,
                                 callback,
                             )?;
                         }
@@ -427,6 +478,7 @@ pub async fn stream_chat_completions(
                                 &mut text,
                                 &mut inside_thought,
                                 &mut pending_content,
+                                &mut full_summary,
                                 callback,
                             )?;
                         }
@@ -440,7 +492,7 @@ pub async fn stream_chat_completions(
     flush_filtered_content(inside_thought, &mut pending_content, &mut text, callback);
 
     Ok(StreamOutcome {
-        full_thought: String::new(),
+        full_thought: full_summary,
         full_text: text,
         cancelled: false,
     })
@@ -595,11 +647,13 @@ mod tests {
 
         let mut inside_thought = false;
         let mut pending_content = String::new();
+        let mut full_summary = String::new();
         dispatch_chunk(
             r#"{"choices":[{"delta":{"reasoning_content":"private reasoning","content":"visible answer"}}]}"#,
             &mut visible_text,
             &mut inside_thought,
             &mut pending_content,
+            &mut full_summary,
             &callback,
         )
         .unwrap();
@@ -612,6 +666,55 @@ mod tests {
 
         assert_eq!(visible_text, "visible answer");
         assert_eq!(*callback.text.lock().unwrap(), "visible answer");
+    }
+
+    #[derive(Default)]
+    struct SummaryRecordingCallback {
+        summary: std::sync::Mutex<String>,
+        text: std::sync::Mutex<String>,
+    }
+
+    impl StreamCallback for SummaryRecordingCallback {
+        fn on_thought_delta(&self, text: String) {
+            self.summary.lock().unwrap().push_str(&text);
+        }
+        fn on_text_delta(&self, text: String) {
+            self.text.lock().unwrap().push_str(&text);
+        }
+        fn on_usage(&self, _prompt_tokens: u32, _thought_tokens: u32, _output_tokens: u32) {}
+        fn on_complete(&self, _full_thought: String, _full_text: String) {}
+        fn on_error(&self, _error_message: String) {}
+    }
+
+    #[test]
+    fn only_reasoning_summary_details_are_forwarded_to_ui() {
+        let callback = SummaryRecordingCallback::default();
+        let mut visible_text = String::new();
+        let mut inside_thought = false;
+        let mut pending_content = String::new();
+        let mut full_summary = String::new();
+
+        dispatch_chunk(
+            r#"{"choices":[{"delta":{
+                "reasoning":"private raw reasoning",
+                "reasoning_content":"private raw reasoning alias",
+                "reasoning_details":[
+                    {"type":"reasoning.text","text":"private detailed reasoning"},
+                    {"type":"reasoning.summary","summary":"Compared the available options."}
+                ],
+                "content":"The answer."
+            }}]}"#,
+            &mut visible_text,
+            &mut inside_thought,
+            &mut pending_content,
+            &mut full_summary,
+            &callback,
+        ).unwrap();
+
+        assert_eq!(full_summary, "Compared the available options.");
+        assert_eq!(*callback.summary.lock().unwrap(), "Compared the available options.");
+        assert_eq!(visible_text, "The answer.");
+        assert_eq!(*callback.text.lock().unwrap(), "The answer.");
     }
 
     #[test]

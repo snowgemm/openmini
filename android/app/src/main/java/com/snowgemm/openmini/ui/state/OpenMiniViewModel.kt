@@ -818,7 +818,12 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
 
             val callback = object : StreamCallback {
                 override fun onThoughtDelta(text: String) {
-                    // Raw model reasoning is intentionally not exposed in the chat UI.
+                    // OpenAI-compatible adapters forward only reasoning.summary, never raw reasoning.
+                    val remaining = 8_000 - thoughtBuf.length
+                    if (remaining > 0) {
+                        thoughtBuf.append(text.take(remaining))
+                        flushIfDue()
+                    }
                 }
 
                 override fun onTextDelta(text: String) {
@@ -840,6 +845,11 @@ class OpenMiniViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 override fun onComplete(fullThought: String, fullText: String) {
+                    if (fullThought.isNotBlank()) {
+                        thoughtBuf.setLength(0)
+                        thoughtBuf.append(fullThought.take(8_000))
+                    }
+                    isThinking = false
                     flushIfDue(force = true)
                 }
 

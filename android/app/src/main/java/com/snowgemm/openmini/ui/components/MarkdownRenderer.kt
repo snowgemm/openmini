@@ -596,9 +596,13 @@ private fun createSandboxedHtmlDocument(source: String): String {
 
     return when {
         Regex("""(?i)<head\b[^>]*>""").containsMatchIn(trimmed) ->
-            trimmed.replaceFirst(Regex("""(?i)<head\b[^>]*>""")) { "${it.value}$headContent" }
+            Regex("""(?i)<head\b[^>]*>""").replaceFirst(trimmed) { match ->
+                "${match.value}$headContent"
+            }
         Regex("""(?i)<html\b[^>]*>""").containsMatchIn(trimmed) ->
-            trimmed.replaceFirst(Regex("""(?i)<html\b[^>]*>""")) { "${it.value}<head>$headContent</head>" }
+            Regex("""(?i)<html\b[^>]*>""").replaceFirst(trimmed) { match ->
+                "${match.value}<head>$headContent</head>"
+            }
         else -> "<!doctype html><html><head>$headContent</head><body>$trimmed</body></html>"
     }
 }
