@@ -1,5 +1,7 @@
 package com.snowgemm.openmini.ui.components
 
+import android.content.ClipData
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,10 +23,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,6 +37,7 @@ import com.snowgemm.openmini.ui.glass.LiquidGlassConfig
 import com.snowgemm.openmini.ui.glass.liquidGlassSurface
 import com.snowgemm.openmini.ui.state.ChatAppearanceConfig
 import com.snowgemm.openmini.ui.state.ChatLayoutMode
+import kotlinx.coroutines.launch
 
 @Composable
 fun MessageBubble(
@@ -46,7 +51,8 @@ fun MessageBubble(
     onRegenerate: (() -> Unit)? = null
 ) {
     val isUser = role == "user"
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -149,7 +155,11 @@ fun MessageBubble(
                                 }
                             }
                             IconButton(
-                                onClick = { clipboard.setText(AnnotatedString(content)) },
+                                onClick = {
+                                    clipboardScope.launch {
+                                        clipboard.setClipEntry(ClipData.newPlainText("Message", content).toClipEntry())
+                                    }
+                                },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(

@@ -1,6 +1,7 @@
 package com.snowgemm.openmini.ui.components
 
 import android.app.AlertDialog
+import android.content.ClipData
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -32,12 +33,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -50,6 +53,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayInputStream
+import kotlinx.coroutines.launch
 
 private sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
@@ -382,7 +386,8 @@ private fun highlightCode(source: String): AnnotatedString = buildAnnotatedStrin
 
 @Composable
 private fun CodeBlockCard(language: String, source: String) {
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -396,7 +401,11 @@ private fun CodeBlockCard(language: String, source: String) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(language, style = MaterialTheme.typography.labelSmall, color = Color(0xFF93C5FD))
-            TextButton(onClick = { clipboard.setText(AnnotatedString(source)) }) {
+            TextButton(onClick = {
+                clipboardScope.launch {
+                    clipboard.setClipEntry(ClipData.newPlainText("Code", source).toClipEntry())
+                }
+            }) {
                 Text("Sao chép", color = Color(0xFFCBD5E1))
             }
         }
@@ -419,7 +428,8 @@ private fun HtmlPreviewCard(source: String) {
     var expanded by remember { mutableStateOf(false) }
     var editorText by remember(source) { mutableStateOf(source) }
     var activeSource by remember(source) { mutableStateOf(source) }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -442,7 +452,11 @@ private fun HtmlPreviewCard(source: String) {
                 TextButton(onClick = { showEditor = !showEditor }) {
                     Text(if (showEditor) "Ẩn sửa" else "Chỉnh sửa")
                 }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(activeSource)) }) {
+                TextButton(onClick = {
+                    clipboardScope.launch {
+                        clipboard.setClipEntry(ClipData.newPlainText("HTML", activeSource).toClipEntry())
+                    }
+                }) {
                     Text("Sao chép")
                 }
                 TextButton(onClick = { expanded = true }) {
@@ -513,10 +527,7 @@ private fun IsolatedHtmlWebView(source: String, modifier: Modifier = Modifier) {
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                settings.allowFileAccessFromFileURLs = false
-                settings.allowUniversalAccessFromFileURLs = false
                 settings.domStorageEnabled = false
-                settings.databaseEnabled = false
                 settings.setSupportMultipleWindows(false)
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW

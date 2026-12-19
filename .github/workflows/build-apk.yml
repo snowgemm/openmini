@@ -31,17 +31,23 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK tools
-        uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: ''
+      - name: Install Android CLI
+        run: |
+          mkdir -p /etc/apt/keyrings
+          curl -fsSL https://dl.google.com/linux/linux_signing_key.pub \
+            | gpg --dearmor -o /etc/apt/keyrings/google-android-cli.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-android-cli.gpg] http://dl.google.com/android/cli/latest/debian/ stable main" \
+            | tee /etc/apt/sources.list.d/google-android-cli.list
+          apt-get update
+          apt-get install -y android-cli
+          android --version
 
       - name: Install Android SDK platform, build-tools and NDK
         run: |
-          sdkmanager --install \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.2.12479018"
+          android --sdk="$ANDROID_HOME" sdk install \
+            platforms/android-35 \
+            build-tools/35.0.0 \
+            ndk/27.2.12479018
 
       - name: Setup Rust toolchain (host + Android targets)
         uses: dtolnay/rust-toolchain@stable
@@ -74,6 +80,7 @@ jobs:
           RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
           export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${NDK_VERSION}"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           test -d "$ANDROID_NDK_HOME"
           mkdir -p ../android/app/src/main/jniLibs
           cargo ndk \
@@ -94,7 +101,8 @@ jobs:
             --library target/debug/libopenmini_core.so \
             --config uniffi.toml \
             --language kotlin \
-            --out-dir ../android/app/src/main/java
+            --out-dir ../android/app/src/main/java \
+            --no-format
 
       - name: Verify native libraries and UniFFI Kotlin output
         run: |
