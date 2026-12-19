@@ -78,10 +78,12 @@ private fun settingsCardGlass(glass: LiquidGlassConfig): LiquidGlassConfig = gla
 )
 
 private fun isProviderEndpoint(baseUrl: String, host: String): Boolean = runCatching {
-    val uri = URI(baseUrl.trim())
-    uri.scheme.equals("https", ignoreCase = true) &&
+    val trimmed = baseUrl.trim()
+    val candidate = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    val uri = URI(candidate)
+    (uri.scheme.equals("https", ignoreCase = true) ||
+        uri.scheme.equals("http", ignoreCase = true)) &&
         uri.host.equals(host, ignoreCase = true) &&
-        (uri.port == -1 || uri.port == 443) &&
         uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
 }.getOrDefault(false)
 

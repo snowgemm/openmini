@@ -78,7 +78,7 @@ fun LiquidBottomBar(
                     .clip(RoundedCornerShape(19.dp))
                     .background(
                         if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.82f)
                         } else {
                             Color.Transparent
                         }
