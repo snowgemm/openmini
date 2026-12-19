@@ -158,11 +158,7 @@ fn safe_prefix_len(value: &str, max_len: usize) -> usize {
     end
 }
 
-fn append_summary_content(
-    content: &str,
-    full_summary: &mut String,
-    callback: &dyn StreamCallback,
-) {
+fn append_summary_content(content: &str, full_summary: &mut String, callback: &dyn StreamCallback) {
     if content.is_empty() || full_summary.chars().count() >= 8_000 {
         return;
     }
@@ -193,12 +189,20 @@ fn append_filtered_content(
 
     loop {
         let marker = if *inside_thought {
-            pending.find(CLOSE_THOUGHT).map(|index| (index, CLOSE_THOUGHT, false))
+            pending
+                .find(CLOSE_THOUGHT)
+                .map(|index| (index, CLOSE_THOUGHT, false))
         } else if *inside_summary {
-            pending.find(CLOSE_SUMMARY).map(|index| (index, CLOSE_SUMMARY, false))
+            pending
+                .find(CLOSE_SUMMARY)
+                .map(|index| (index, CLOSE_SUMMARY, false))
         } else {
-            let thought = pending.find(OPEN_THOUGHT).map(|index| (index, OPEN_THOUGHT, true));
-            let summary = pending.find(OPEN_SUMMARY).map(|index| (index, OPEN_SUMMARY, true));
+            let thought = pending
+                .find(OPEN_THOUGHT)
+                .map(|index| (index, OPEN_THOUGHT, true));
+            let summary = pending
+                .find(OPEN_SUMMARY)
+                .map(|index| (index, OPEN_SUMMARY, true));
             match (thought, summary) {
                 (Some(left), Some(right)) => Some(if left.0 <= right.0 { left } else { right }),
                 (Some(found), None) | (None, Some(found)) => Some(found),
@@ -854,7 +858,10 @@ mod tests {
         );
 
         assert_eq!(full_summary, "Brief user-facing explanation.");
-        assert_eq!(*callback.summary.lock().unwrap(), "Brief user-facing explanation.");
+        assert_eq!(
+            *callback.summary.lock().unwrap(),
+            "Brief user-facing explanation."
+        );
         assert_eq!(visible_text, "Lead-in Final answer.");
         assert_eq!(*callback.text.lock().unwrap(), "Lead-in Final answer.");
     }
