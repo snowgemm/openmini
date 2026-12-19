@@ -542,7 +542,12 @@ private fun IsolatedHtmlWebView(source: String, modifier: Modifier = Modifier) {
 
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val scheme = request.url.scheme?.lowercase()
-                        if (scheme == "data" || scheme == "blob" || scheme == "about") return null
+                        if (
+                            scheme == "data" ||
+                            scheme == "blob" ||
+                            scheme == "about" ||
+                            request.url.host == "openmini.invalid"
+                        ) return null
                         return WebResourceResponse(
                             "text/plain",
                             "utf-8",

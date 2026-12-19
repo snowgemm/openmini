@@ -114,7 +114,7 @@ fun MessageBubble(
                         }
                     )
             ) {
-                if (thought.isNotBlank()) {
+                if (thought.isNotBlank() || isStreaming) {
                     ThinkingCard(
                         thoughtText = thought,
                         isLive = isStreaming,

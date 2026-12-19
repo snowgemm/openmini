@@ -3,7 +3,6 @@ package com.snowgemm.openmini.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateInt
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -36,8 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,31 +65,18 @@ fun ThinkingCard(
         mutableStateOf(isLive || appearance.thinkingDisplayMode == ThinkingDisplayMode.EXPANDED)
     }
     val motion = rememberInfiniteTransition(label = "thinking_activity")
-    val dotCount by motion.animateInt(
-        initialValue = 0,
-        targetValue = 3,
+    val dotPhase by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1_200),
             repeatMode = RepeatMode.Restart
         ),
         label = "thinking_dots"
     )
-    val pulse by motion.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 760),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "thinking_pulse"
-    )
-    val rotation by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3_200)
-        ),
-        label = "thinking_rotation"
+    val dotCount = dotPhase.roundToInt().coerceIn(0, 3)
+    val thinkingComposition by rememberLottieComposition(
+        LottieCompositionSpec.Asset("animations/ai_thinking_sparkle.json")
     )
     val shape = RoundedCornerShape(16.dp)
     val styledSurface = when (appearance.thinkingStyle) {
@@ -123,17 +113,20 @@ fun ThinkingCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .size(17.dp)
-                    .graphicsLayer {
-                        rotationZ = if (isLive && !appearance.reduceMotion) rotation else 0f
-                        alpha = if (isLive && !appearance.reduceMotion) pulse else 1f
-                    }
-            )
+            if (isLive && !appearance.reduceMotion && thinkingComposition != null) {
+                LottieAnimation(
+                    composition = thinkingComposition,
+                    iterations = LottieConstants.IterateForever,
+                    modifier = Modifier.size(24.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             Spacer(Modifier.width(8.dp))
             Text(
                 text = when (thoughtText) {
