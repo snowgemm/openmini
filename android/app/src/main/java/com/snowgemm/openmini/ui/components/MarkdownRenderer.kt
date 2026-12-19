@@ -593,8 +593,8 @@ private fun createSandboxedHtmlDocument(source: String): String {
     val viewportMeta = """<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">"""
     val headContent = """<meta charset="utf-8">$viewportMeta$securityMeta"""
     val trimmed = source.trim()
-    val headTag = Regex("""(?i)<head\\b[^>]*>""").find(trimmed)
-    val htmlTag = Regex("""(?i)<html\\b[^>]*>""").find(trimmed)
+    val headTag = Regex("""(?i)<head\b[^>]*>""").find(trimmed)
+    val htmlTag = Regex("""(?i)<html\b[^>]*>""").find(trimmed)
 
     return when {
         headTag != null -> trimmed.replaceRange(
