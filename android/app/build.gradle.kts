@@ -12,16 +12,29 @@ android {
         applicationId = "com.snowgemm.openmini"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = providers.gradleProperty("openminiVersionCode").orNull?.toIntOrNull() ?: 2
+        versionName = providers.gradleProperty("openminiVersionName").orElse("0.2.0").get()
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("OPENMINI_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+            }
+            storePassword = System.getenv("OPENMINI_STORE_PASSWORD")
+            keyAlias = System.getenv("OPENMINI_KEY_ALIAS")
+            keyPassword = System.getenv("OPENMINI_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

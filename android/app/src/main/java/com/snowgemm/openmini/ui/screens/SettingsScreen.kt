@@ -61,6 +61,7 @@ import com.snowgemm.openmini.ui.state.ThinkingCardStyle
 import com.snowgemm.openmini.ui.state.ThinkingDisplayMode
 import com.snowgemm.openmini.ui.state.OpenMiniUiState
 import com.snowgemm.openmini.ui.state.OpenMiniViewModel
+import com.snowgemm.openmini.ui.components.UpdateSettingsCard
 import kotlin.math.roundToInt
 
 private val ACCENT_SWATCHES = listOf(
@@ -164,7 +165,7 @@ fun SettingsScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("Thinking", "Sinh nội dung", "Giao diện", "Kiểu chữ", "Sao lưu").forEachIndexed { index, label ->
+            listOf("Thinking", "Sinh nội dung", "Giao diện", "Kiểu chữ", "Sao lưu", "Cập nhật").forEachIndexed { index, label ->
                 FilterChip(
                     selected = selectedSection == index,
                     onClick = { selectedSection = index },
@@ -647,7 +648,7 @@ fun SettingsScreen(
                     )
                 }
 
-                else -> SettingsCard(title = "Sao lưu & khôi phục", glass = glass) {
+                4 -> SettingsCard(title = "Sao lưu & khôi phục", glass = glass) {
                     Text(
                         text = "Xuất hoặc nhập theme, bố cục chat, Thinking và tham số sinh. API key và nội dung hội thoại không được đưa vào file.",
                         style = MaterialTheme.typography.bodySmall,
@@ -669,6 +670,8 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                5 -> UpdateSettingsCard(glass = glass)
             }
         }
     }

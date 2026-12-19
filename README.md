@@ -18,7 +18,11 @@ OpenMini là ứng dụng Android AI client kết nối trực tiếp với **Ge
 3. Chờ các bước Rust tests, build native libraries, sinh UniFFI Kotlin bindings và Gradle build hoàn tất.
 4. Nếu workflow thành công, tải artifact **OpenMini-debug-apk** ở phần Artifacts của lần chạy đó.
 
-APK debug không phải bản phát hành production. Hiện repository chưa cung cấp APK release đã ký.
+APK debug không phải bản phát hành production. Để tạo APK Release có ký số và bật cập nhật trong ứng dụng, làm theo [hướng dẫn phát hành và cập nhật](docs/UPDATES.md).
+
+## Cập nhật trong ứng dụng
+
+Mở **Cài đặt → Cập nhật**, chọn Stable hoặc Nightly, kiểm tra phiên bản, tải APK và xác minh trước khi mở trình cài đặt Android. Quy trình ký số, cấu hình GitHub Secrets và lần chuyển đầu tiên từ Debug sang Release được mô tả trong [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Build cục bộ
 
