@@ -91,8 +91,29 @@ private fun isBlockStart(lines: List<String>, index: Int): Boolean {
         (index + 1 < lines.size && line.contains("|") && tableDividerPattern.matches(lines[index + 1]))
 }
 
+private val protocolTagPattern = Regex(
+    """(?i)</?(?:answer|final|response|assistant|analysis|output)\\s*>"""
+)
+
+private fun stripProtocolTags(source: String): String =
+    protocolTagPattern.replace(source, "").trim()
+
+private val codeSignalPattern = Regex(
+    """(?i)(^\\s*(?:for|while|if|elif|else|def|class|import|from|return|plt\\.|np\\.|print\\(|const |let |var |fun |val |public |private |function )|=\\s*[^=]|\\.(?:plot|title|xlabel|ylabel|legend|show|close)\\s*\\()"""
+)
+
+private fun looksLikeUnfencedCode(lines: List<String>): Boolean {
+    if (lines.size < 3) return false
+    val nonBlank = lines.filter(String::isNotBlank)
+    if (nonBlank.size < 3) return false
+    val signals = nonBlank.count { codeSignalPattern.containsMatchIn(it) }
+    val indented = nonBlank.count { it.startsWith("    ") || it.startsWith("\\t") }
+    return signals >= 2 && (indented >= 2 || signals * 2 >= nonBlank.size)
+}
+
 private fun parseMarkdown(source: String): List<MarkdownBlock> {
-    val lines = source.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+    val cleanedSource = stripProtocolTags(source)
+    val lines = cleanedSource.replace("\\r\\n", "\\n").replace('\\r', '\\n').split('\\n')
     val blocks = mutableListOf<MarkdownBlock>()
     var index = 0
 
@@ -184,10 +205,17 @@ private fun parseMarkdown(source: String): List<MarkdownBlock> {
             index++
         }
         val text = paragraph.joinToString("\n").trim()
-        if (looksLikeHtml(text)) {
-            blocks += MarkdownBlock.Code("html", text, complete = true)
-        } else {
-            blocks += MarkdownBlock.Paragraph(text)
+        when {
+            looksLikeHtml(text) -> blocks += MarkdownBlock.Code("html", text, complete = true)
+            looksLikeUnfencedCode(paragraph) -> {
+                val language = when {
+                    paragraph.any { it.contains("plt.") || it.contains("np.") } -> "python"
+                    paragraph.any { it.contains("console.log") || it.contains("const ") || it.contains("let ") } -> "javascript"
+                    else -> "code"
+                }
+                blocks += MarkdownBlock.Code(language, text, complete = true)
+            }
+            else -> blocks += MarkdownBlock.Paragraph(text)
         }
     }
     return blocks
