@@ -165,7 +165,7 @@ class CrashDiagnosticsRepository(context: Context) {
 
     private fun writeSeenKeys(keys: Set<String>) {
         val array = JSONArray()
-        keys.takeLast(MAX_SEEN_EXIT_KEYS).forEach(array::put)
+        keys.toList().takeLast(MAX_SEEN_EXIT_KEYS).forEach(array::put)
         preferences.edit().putString(KEY_SEEN_EXITS, array.toString()).commit()
     }
 
