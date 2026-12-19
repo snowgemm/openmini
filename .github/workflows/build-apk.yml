@@ -101,10 +101,11 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Build Debug APK for pull requests
+      - name: Test and build Debug APK for pull requests
         if: github.event_name == 'pull_request'
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug --stacktrace
+        run: |
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
 
       - name: Prepare release signing
         if: github.event_name != 'pull_request'
@@ -176,6 +177,7 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           mkdir -p dist
+          EXPECTED_SIGNER=""
           for ABI in arm64-v8a armeabi-v7a; do
             APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -type f -name "*$ABI*release*.apk" -print -quit)"
             if [[ -z "$APK" ]]; then
@@ -183,7 +185,18 @@ jobs:
               find android/app/build/outputs/apk/release -maxdepth 1 -type f -print
               exit 1
             fi
-            "$APKSIGNER" verify --verbose --print-certs "$APK" >/dev/null
+            SIGNER="$("$APKSIGNER" verify --verbose --print-certs "$APK" |
+              sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+            if [[ -z "$SIGNER" ]]; then
+              echo "::error::Could not read APK signing certificate for $ABI."
+              exit 1
+            fi
+            if [[ -z "$EXPECTED_SIGNER" ]]; then
+              EXPECTED_SIGNER="$SIGNER"
+            elif [[ "$SIGNER" != "$EXPECTED_SIGNER" ]]; then
+              echo "::error::ABI APKs do not share the same signing certificate."
+              exit 1
+            fi
             BADGING="$("$AAPT" dump badging "$APK")"
             grep -Fq "package: name='com.snowgemm.openmini'" <<< "$BADGING"
             ACTUAL_CODE="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -n 1)"
