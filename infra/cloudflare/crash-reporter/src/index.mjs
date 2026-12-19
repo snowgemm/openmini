@@ -246,7 +246,7 @@ export default {
     let rateResult;
     try {
       rateResult = await env.CRASH_RATE_LIMITER.limit({ key: clientIp });
-    } catch err {
+    } catch {
       return jsonResponse(503, { error: 'reporting_unavailable' });
     }
     if (!rateResult?.success) return jsonResponse(429, { error: 'rate_limited' });
